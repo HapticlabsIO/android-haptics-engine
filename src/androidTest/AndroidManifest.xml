@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- VendorHapticsProbeTest tells from the accelerometer whether the device vibrates -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+
     <!-- Tests stream media from a local http server -->
-    <application android:usesCleartextTraffic="true" />
+    <application android:usesCleartextTraffic="true">
+        <!-- Exported for the shell, which VendorHapticsProbeTest has start it -->
+        <activity
+            android:name="io.hapticlabs.engine.vendorprobe.ProbeActivity"
+            android:exported="true" />
+    </application>
 </manifest>

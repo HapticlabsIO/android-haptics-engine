@@ -7,25 +7,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MixedHapticsTest {
-    private val scales = HapticScales(amplitude = 2.0, frequency = 1.5, duration = 0.5)
+    private val scales = HapticScales(amplitude = 2.0, frequencyOffset = 0.25, duration = 0.5)
 
     private fun hapticsOf(vararg layers: Layer) = Haptics(layers.toList())
 
     private fun placed(haptics: Haptics, startTime: Long = 0, scales: HapticScales = HapticScales.IDENTITY) =
         PlacedHaptics(haptics, scales, startTime)
 
-    /** Holds [amplitude] for 100 ms at [frequency] centihertz, then is silent */
-    private fun hold(amplitude: Int, frequency: Int) =
-        Layer(listOf(Segment(4800, amplitude, 0, false)), listOf(Segment(4800, frequency, frequency, false)))
+    /** Holds [amplitude] for 100 ms at [frequency], then is silent */
+    private fun hold(amplitude: Float, frequency: Float) =
+        Layer(listOf(Segment(100, amplitude, 0f, false)), listOf(Segment(100, frequency, frequency, false)))
 
-    /** Fades in to [amplitude] over 100 ms at [frequency] centihertz, then is silent */
-    private fun fadeIn(amplitude: Int, frequency: Int) = Layer(
-        listOf(Segment(4800, 0, amplitude, true), Segment(0, 0, 0, false)),
-        listOf(Segment(4800, frequency, frequency, false))
+    /** Fades in to [amplitude] over 100 ms at [frequency], then is silent */
+    private fun fadeIn(amplitude: Float, frequency: Float) = Layer(
+        listOf(Segment(100, 0f, amplitude, true), Segment(0, 0f, 0f, false)),
+        listOf(Segment(100, frequency, frequency, false))
     )
 
-    /** A pulse of [amplitude] at 150 Hz from the start until 320 / 48 ms */
-    private fun pulse(amplitude: Float) = Haptics(emptyList(), listOf(HapticPulse(0, amplitude, 150f)))
+    /** A pulse of [amplitude] from the start until 320 / 48 ms, a period of 150 Hz */
+    private fun pulse(amplitude: Float) = Haptics(emptyList(), listOf(HapticPulse(0, amplitude, FREQUENCY_OF_150_HZ)))
 
     private fun assertEnvelopesEqual(expected: List<List<EnvelopePoint>>, actual: List<List<EnvelopePoint>>) {
         assertEquals("Envelope count of $actual", expected.size, actual.size)
@@ -34,24 +34,24 @@ class MixedHapticsTest {
             for ((expectedPoint, actualPoint) in expectedEnvelope.zip(actualEnvelope)) {
                 assertEquals("Time of $actualPoint", expectedPoint.time, actualPoint.time, 1e-9)
                 assertEquals("Amplitude of $actualPoint", expectedPoint.amplitude, actualPoint.amplitude, 1e-9)
-                assertEquals("Frequency of $actualPoint", expectedPoint.frequencyHz, actualPoint.frequencyHz, 1e-9)
+                assertEquals("Frequency of $actualPoint", expectedPoint.frequency, actualPoint.frequency, 1e-9)
             }
         }
     }
 
     @Test
     fun placesTheRampsOfLayersScaledAndSilentOutsideOfTheHaptics() {
-        val layer = Layer(listOf(Segment(4800, 30000, 0, false)), listOf(Segment(4800, 10000, 20000, true)))
+        val layer = Layer(listOf(Segment(100, 0.375f, 0f, false)), listOf(Segment(100, 0.25f, 0.5f, true)))
 
         val ramps = placed(hapticsOf(layer), startTime = 960, scales).rampsUntil(9600).single()
 
-        // The 100 ms last 50 ms, from 20 ms on
+        // The 100 ms last 50 ms, from 20 ms on, at frequencies 0.25 higher
         assertEquals(
-            listOf(Ramp(0, 960, 0.0, 0.0), Ramp(960, 3360, 60000.0, 60000.0), Ramp(3360, 9600, 0.0, 0.0)),
+            listOf(Ramp(0, 960, 0.0, 0.0), Ramp(960, 3360, 0.75, 0.75), Ramp(3360, 9600, 0.0, 0.0)),
             ramps.amplitude
         )
         assertEquals(
-            listOf(Ramp(0, 960, 15000.0, 15000.0), Ramp(960, 3360, 15000.0, 30000.0), Ramp(3360, 9600, 30000.0, 30000.0)),
+            listOf(Ramp(0, 960, 0.5, 0.5), Ramp(960, 3360, 0.5, 0.75), Ramp(3360, 9600, 0.75, 0.75)),
             ramps.frequency
         )
     }
@@ -60,24 +60,24 @@ class MixedHapticsTest {
     fun placesPulsesScaled() {
         // At half the duration, the pulse lasts half a period, but stays a pulse
         assertEquals(
-            listOf(Pulse(TimeSpan(960, 1120), 1.0, 225.0)),
+            listOf(Pulse(TimeSpan(960, 1120), 1.0, FREQUENCY_OF_150_HZ + 0.25)),
             placed(pulse(0.5f), startTime = 960, scales).pulses()
         )
     }
 
     @Test
     fun playsNoPulsesScaledToNothing() {
-        assertEquals(emptyList<Pulse>(), placed(pulse(1f), scales = HapticScales(0.0, 1.0, 1.0)).pulses())
+        assertEquals(emptyList<Pulse>(), placed(pulse(1f), scales = HapticScales(0.0, 0.0, 1.0)).pulses())
     }
 
     @Test
     fun mixesHapticsAsIfTheirLayersWereLayersOfOne() {
-        val first = hold(40000, 10000)
-        val second = fadeIn(40000, 20000)
+        val first = hold(0.5f, 0.25f)
+        val second = fadeIn(0.5f, 0.5f)
         // The second, delayed by 50 ms
         val delayedSecond = Layer(
-            listOf(Segment(2400, 0, 0, false)) + second.amplitude,
-            listOf(Segment(2400, 20000, 20000, false)) + second.frequency
+            listOf(Segment(50, 0f, 0f, false)) + second.amplitude,
+            listOf(Segment(50, 0.5f, 0.5f, false)) + second.frequency
         )
 
         val mixed = mixedHapticsOf(listOf(placed(hapticsOf(first)), placed(hapticsOf(second), startTime = 2400)))
@@ -85,11 +85,11 @@ class MixedHapticsTest {
         // Amplitudes add up, the louder one's frequency plays, and the first ends at 100 ms
         val expected = listOf(
             listOf(
-                EnvelopePoint(0.0, 40000 / 65535.0, 100.0),
-                EnvelopePoint(50.0, 40000 / 65535.0, 100.0),
-                EnvelopePoint(100.0, 60000 / 65535.0, 100.0),
-                EnvelopePoint(100.0, 20000 / 65535.0, 200.0),
-                EnvelopePoint(150.0, 40000 / 65535.0, 200.0)
+                EnvelopePoint(0.0, 0.5, 0.25),
+                EnvelopePoint(50.0, 0.5, 0.25),
+                EnvelopePoint(100.0, 0.75, 0.25),
+                EnvelopePoint(100.0, 0.25, 0.5),
+                EnvelopePoint(150.0, 0.5, 0.5)
             )
         )
         assertEnvelopesEqual(expected, mixed.envelopes)
@@ -98,10 +98,10 @@ class MixedHapticsTest {
 
     @Test
     fun letsEarlierPlaybacksWinTiesLikeLowerLayers() {
-        val mixed = mixedHapticsOf(listOf(placed(hapticsOf(hold(30000, 20000))), placed(hapticsOf(hold(30000, 10000)))))
+        val mixed = mixedHapticsOf(listOf(placed(hapticsOf(hold(0.375f, 0.5f))), placed(hapticsOf(hold(0.375f, 0.25f)))))
 
         assertEnvelopesEqual(
-            listOf(listOf(EnvelopePoint(0.0, 60000 / 65535.0, 200.0), EnvelopePoint(100.0, 60000 / 65535.0, 200.0))),
+            listOf(listOf(EnvelopePoint(0.0, 0.75, 0.5), EnvelopePoint(100.0, 0.75, 0.5))),
             mixed.envelopes
         )
     }
@@ -109,17 +109,17 @@ class MixedHapticsTest {
     @Test
     fun scalesEachPlaybackOnItsOwn() {
         val mixed = mixedHapticsOf(
-            listOf(placed(hapticsOf(hold(20000, 10000)), scales = scales), placed(hapticsOf(hold(10000, 10000))))
+            listOf(placed(hapticsOf(hold(0.25f, 0.25f)), scales = scales), placed(hapticsOf(hold(0.125f, 0.25f))))
         )
 
-        // The first doubles its amplitude and frequency for half the time
+        // The first doubles its amplitude and raises its frequency by 0.25 for half the time
         assertEnvelopesEqual(
             listOf(
                 listOf(
-                    EnvelopePoint(0.0, 50000 / 65535.0, 150.0),
-                    EnvelopePoint(50.0, 50000 / 65535.0, 150.0),
-                    EnvelopePoint(50.0, 10000 / 65535.0, 100.0),
-                    EnvelopePoint(100.0, 10000 / 65535.0, 100.0)
+                    EnvelopePoint(0.0, 0.625, 0.5),
+                    EnvelopePoint(50.0, 0.625, 0.5),
+                    EnvelopePoint(50.0, 0.125, 0.25),
+                    EnvelopePoint(100.0, 0.125, 0.25)
                 )
             ),
             mixed.envelopes
@@ -128,14 +128,14 @@ class MixedHapticsTest {
 
     @Test
     fun mixesThePulsesOfAllPlaybacks() {
-        val first = placed(Haptics(listOf(hold(30000, 10000)), listOf(HapticPulse(0, 1f, 150f))))
+        val first = placed(Haptics(listOf(hold(0.5f, 0.25f)), listOf(HapticPulse(0, 1f, FREQUENCY_OF_150_HZ))))
         val second = placed(pulse(0.25f), startTime = 100)
 
         val mixed = mixedHapticsOf(listOf(first, second))
 
         // The later pulse interrupts the louder one. The vibration plays after them
         assertEquals(
-            listOf(Pulse(TimeSpan(0, 100), 1.0, 150.0), Pulse(TimeSpan(100, 420), 0.25, 150.0)),
+            listOf(Pulse(TimeSpan(0, 100), 1.0, FREQUENCY_OF_150_HZ.toDouble()), Pulse(TimeSpan(100, 420), 0.25, FREQUENCY_OF_150_HZ.toDouble())),
             mixed.pulses
         )
         assertEquals(listOf(420.0 / 48, 100.0), mixed.envelopes.single().map { it.time }.distinct())
@@ -149,7 +149,7 @@ class MixedHapticsTest {
         assertEquals(emptyList<Pulse>(), mixed.pulses)
     }
 
-    private val playingPulse = Pulse(TimeSpan(480, 800), 0.5, 150.0)
+    private val playingPulse = Pulse(TimeSpan(480, 800), 0.5, FREQUENCY_OF_150_HZ.toDouble())
 
     @Test
     fun findsThePulsePlayingBetweenItsStartAndEnd() {
@@ -174,7 +174,7 @@ class MixedHapticsTest {
 
     @Test
     fun playsPartsOneAfterAnotherOnTheSameLayers() {
-        val vibration = hapticsOf(hold(30000, 10000))
+        val vibration = hapticsOf(hold(0.5f, 0.25f))
         // Cycles of 150 ms, the second cut off after 50 ms
         val repeating = PlacedHaptics(
             listOf(HapticsPart(vibration, 0, 7200), HapticsPart(vibration, 7200, 9600)),
@@ -185,11 +185,11 @@ class MixedHapticsTest {
 
         // Silent between the parts, holding the frequency
         assertEquals(
-            listOf(Ramp(0, 4800, 30000.0, 30000.0), Ramp(4800, 7200, 0.0, 0.0), Ramp(7200, 9600, 30000.0, 30000.0)),
+            listOf(Ramp(0, 4800, 0.5, 0.5), Ramp(4800, 7200, 0.0, 0.0), Ramp(7200, 9600, 0.5, 0.5)),
             ramps.amplitude
         )
         assertEquals(
-            listOf(Ramp(0, 4800, 10000.0, 10000.0), Ramp(4800, 7200, 10000.0, 10000.0), Ramp(7200, 9600, 10000.0, 10000.0)),
+            listOf(Ramp(0, 4800, 0.25, 0.25), Ramp(4800, 7200, 0.25, 0.25), Ramp(7200, 9600, 0.25, 0.25)),
             ramps.frequency
         )
         assertEquals(9600L, repeating.endTime)
@@ -197,15 +197,15 @@ class MixedHapticsTest {
 
     @Test
     fun cutsOffFadesWhereTheirPartEnds() {
-        val fading = PlacedHaptics(listOf(HapticsPart(hapticsOf(fadeIn(40000, 20000)), 0, 2400)), HapticScales.IDENTITY)
+        val fading = PlacedHaptics(listOf(HapticsPart(hapticsOf(fadeIn(0.5f, 0.5f)), 0, 2400)), HapticScales.IDENTITY)
 
-        assertEquals(listOf(Ramp(0, 2400, 0.0, 20000.0)), fading.rampsUntil(2400).single().amplitude)
+        assertEquals(listOf(Ramp(0, 2400, 0.0, 0.25)), fading.rampsUntil(2400).single().amplitude)
     }
 
     @Test
     fun playsThePulsesThatStartBeforeTheirPartEnds() {
         // A pulse 100 ms in
-        val latePulse = Haptics(emptyList(), listOf(HapticPulse(4800, 1f, 150f)))
+        val latePulse = Haptics(emptyList(), listOf(HapticPulse(100, 1f, FREQUENCY_OF_150_HZ)))
 
         assertEquals(
             emptyList<Pulse>(),
@@ -213,7 +213,7 @@ class MixedHapticsTest {
         )
         // Plays to its end, beyond the part's
         assertEquals(
-            listOf(Pulse(TimeSpan(4800, 5120), 1.0, 150.0)),
+            listOf(Pulse(TimeSpan(4800, 5120), 1.0, FREQUENCY_OF_150_HZ.toDouble())),
             PlacedHaptics(listOf(HapticsPart(latePulse, 0, 4801)), HapticScales.IDENTITY).pulses()
         )
     }
@@ -221,9 +221,9 @@ class MixedHapticsTest {
     @Test
     fun playsDeviceEffectsLikePulsesAtTheirOwnDuration() {
         val deviceEffect = DeviceEffect(startMillis = 50, durationMillis = 30, amplitude = 0.5f) { null }
-        val haptics = Haptics(listOf(hold(30000, 10000)), deviceEffects = listOf(deviceEffect))
+        val haptics = Haptics(listOf(hold(0.5f, 0.25f)), deviceEffects = listOf(deviceEffect))
 
-        val mixed = mixedHapticsOf(listOf(placed(haptics, scales = HapticScales(0.5, 1.0, 2.0))))
+        val mixed = mixedHapticsOf(listOf(placed(haptics, scales = HapticScales(0.5, 0.0, 2.0))))
 
         // Starts where the doubled durations put it, and lasts its 30 ms
         assertEquals(
@@ -238,7 +238,7 @@ class MixedHapticsTest {
     fun playsDeviceEffectsBeyondTheLayers() {
         val deviceEffect = DeviceEffect(startMillis = 150, durationMillis = 30) { null }
 
-        val placedHaptics = placed(Haptics(listOf(hold(30000, 10000)), deviceEffects = listOf(deviceEffect)))
+        val placedHaptics = placed(Haptics(listOf(hold(0.5f, 0.25f)), deviceEffects = listOf(deviceEffect)))
 
         assertEquals(8640L, placedHaptics.endTime)
     }
@@ -258,7 +258,7 @@ class MixedHapticsTest {
     fun playsNoDeviceEffectsScaledToNothing() {
         val haptics = Haptics(emptyList(), deviceEffects = listOf(DeviceEffect(startMillis = 50, durationMillis = 30) { null }))
 
-        assertEquals(emptyList<Pulse>(), placed(haptics, scales = HapticScales(0.0, 1.0, 1.0)).pulses())
+        assertEquals(emptyList<Pulse>(), placed(haptics, scales = HapticScales(0.0, 0.0, 1.0)).pulses())
     }
 
     @Test
@@ -274,9 +274,9 @@ class MixedHapticsTest {
     @Test
     fun mixesAroundPulsesPlayingAlready() {
         // Started before the mix, 10 ms of it left
-        val playing = Pulse(TimeSpan(-100, 480), 1.0, 150.0)
+        val playing = Pulse(TimeSpan(-100, 480), 1.0, FREQUENCY_OF_150_HZ.toDouble())
 
-        val mixed = mixedHapticsOf(listOf(placed(hapticsOf(hold(30000, 10000)))), listOf(playing))
+        val mixed = mixedHapticsOf(listOf(placed(hapticsOf(hold(0.5f, 0.25f)))), listOf(playing))
 
         assertEquals(emptyList<Pulse>(), mixed.pulses)
         assertEquals(listOf(10.0, 100.0), mixed.envelopes.single().map { it.time }.distinct())

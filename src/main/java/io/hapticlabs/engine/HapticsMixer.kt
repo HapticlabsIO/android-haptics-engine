@@ -4,12 +4,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.os.Vibrator
-import io.hapticlabs.hapticlabsplayer.core.LoadedEffect
 
 /**
  * Plays the haptics of all playbacks on the levels with vibration effects, mixed as if their layers
- * were layers of one, as the vibrator plays one effect at a time. See [mixedHapticsOf].
+ * were layers of one, as the device plays one effect at a time. See [mixedHapticsOf].
  *
  * Whenever a playback starts, or stops before its haptics end, the mix plays anew from then on.
  * A pulse playing then plays on, see [playsOn].
@@ -19,7 +17,7 @@ import io.hapticlabs.hapticlabsplayer.core.LoadedEffect
  *
  * Call all functions from the main thread.
  */
-internal class HapticsMixer(private val loader: HapticLoader, private val vibrator: Vibrator) {
+internal class HapticsMixer(private val loader: HapticLoader, private val output: HapticsOutput) {
     // Of its own, so that dropping the effects it scheduled leaves other messages be
     private val handler = Handler(Looper.getMainLooper())
     private val playbacks = mutableListOf<HapticsPlayback>()
@@ -64,25 +62,37 @@ internal class HapticsMixer(private val loader: HapticLoader, private val vibrat
      */
     private fun remix(now: Long) {
         handler.removeCallbacksAndMessages(null)
-        // Once its haptics end, the vibrator is still, so cancelling would only stop vibrations of
+        // Once its haptics end, the device is still, so stopping would only stop vibrations of
         // others
         val isMixPlaying = now < mixEndUptime
         val playingPulse = if (isMixPlaying) pulsePlayingAt(periodsOf(now), mixPulses.value) else null
         schedule(now, emptyList())
         // Before the effects scheduled play, which they do after this returns
         if (isMixPlaying && (playingPulse == null || !playsOn(playingPulse, mixPulses.value))) {
-            vibrator.cancel()
+            output.stop()
         }
     }
 
     /**
      * Schedules the effects of the mix of [playbacks] from [from] on, in milliseconds of uptime:
-     * all of it, or a stretch of it if haptics repeat, at whose end the next one follows.
+     * all of it, or a stretch of it if haptics repeat, at whose end the next one follows. A
+     * playback with a native effect playing alone, unscaled, from its start plays that instead.
      *
      * @param scheduledPulses The pulses scheduled before that may still play, in 48000ths of a
      * second of uptime. The mix plays around them
      */
     private fun schedule(from: Long, scheduledPulses: List<Pulse>) {
+        val unscaledFromTheStart = playbacks.filter { it.hapticsEndUptime > from }.singleOrNull()
+            ?.takeIf { it.scales == HapticScales.IDENTITY && it.startUptime == from }
+        if (unscaledFromTheStart?.loaded?.nativeEffect != null) {
+            // It plays all of the haptics, what repeats too, so no stretch follows
+            handler.postAtTime({ output.play(VibratorEffect(unscaledFromTheStart.loaded.nativeEffect, 0)) }, from)
+            mixEndUptime = unscaledFromTheStart.hapticsEndUptime
+            // Its pulses play within it, so a mix taking over stops it
+            mixPulses = lazyOf(emptyList())
+            return
+        }
+
         val until = stretchEndFrom(from)
         val placed = playbacks.mapNotNull { playback ->
             playback.partsPlaying(from, until).takeIf { it.isNotEmpty() }?.let { playback to it }
@@ -109,7 +119,7 @@ internal class HapticsMixer(private val loader: HapticLoader, private val vibrat
         }
         val originTime = periodsOf(origin)
         val single = placed.singleOrNull()?.first
-        val effects: List<LoadedEffect>
+        val effects: List<TimedEffect>
         val pulses: Lazy<List<Pulse>>
         if (single != null && !single.repeats && single.scales == HapticScales.IDENTITY && single.startUptime == from) {
             // Created while loading
@@ -124,7 +134,7 @@ internal class HapticsMixer(private val loader: HapticLoader, private val vibrat
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             for (effect in effects.filter { origin + it.startOffset >= from }) {
-                handler.postAtTime({ vibrator.vibrate(effect.effect) }, origin + effect.startOffset)
+                handler.postAtTime({ output.play(effect) }, origin + effect.startOffset)
             }
         }
         mixEndUptime = until ?: playbacks.maxOf { it.hapticsEndUptime }

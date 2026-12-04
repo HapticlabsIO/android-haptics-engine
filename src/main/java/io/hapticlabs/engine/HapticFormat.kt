@@ -1,5 +1,6 @@
 package io.hapticlabs.engine
 
+import android.os.VibrationEffect
 import java.io.IOException
 
 /**
@@ -96,5 +97,13 @@ class HapticContent @JvmOverloads constructor(
     /** The media whose audio plays along, each from its start time */
     val media: List<MediaClip> = emptyList(),
     /** What repeats after the haptics until the playback is aborted. Null to play once */
-    val loop: HapticLoop? = null
+    val loop: HapticLoop? = null,
+    /**
+     * All of the haptics, [loop] included, as one effect that the device plays as it defines it,
+     * such as Android parses from a file. Levels 1, 2 and 4 play it instead of the rest of the
+     * haptics while the playback is unscaled, from the start and the only one playing, unless
+     * they're below the device's level. The rest of the haptics still sets how long the playback
+     * lasts. Null to always play the rest
+     */
+    val nativeEffect: VibrationEffect? = null
 )

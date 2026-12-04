@@ -9,16 +9,16 @@ import org.junit.Test
 class HapticsPlaybackTest {
     /** Vibrates for 100 ms */
     private val vibration = Haptics(
-        listOf(Layer(listOf(Segment(4800, 30000, 0, false)), listOf(Segment(4800, 15000, 15000, false))))
+        listOf(Layer(listOf(Segment(100, 0.5f, 0f, false)), listOf(Segment(100, 0.375f, 0.375f, false))))
     )
 
     /** Vibrates for 50 ms */
     private val cycle = Haptics(
-        listOf(Layer(listOf(Segment(2400, 30000, 0, false)), listOf(Segment(2400, 15000, 15000, false))))
+        listOf(Layer(listOf(Segment(50, 0.5f, 0f, false)), listOf(Segment(50, 0.375f, 0.375f, false))))
     )
 
     /** Loaded for amplitude steps, with [loop] repeating after [vibration] */
-    private fun loaded(loop: LoadedLoop? = null) = LoadedHaptics(vibration, loop, 2, emptyList(), null, emptyList(), null, 0)
+    private fun loaded(loop: LoadedLoop? = null) = LoadedHaptics(vibration, loop, 2, emptyList(), null, null, emptyList(), null, 0)
 
     /** Starts at an uptime of 1000 ms, its cycles of 150 ms 100 ms later */
     private fun repeatingPlayback(scales: HapticScales = HapticScales.IDENTITY, cycleMillis: Long = 150) =
@@ -29,7 +29,7 @@ class HapticsPlaybackTest {
 
     @Test
     fun playsHapticsThatDontRepeatAsOnePartUntilTheyEnd() {
-        val playback = HapticsPlayback(loaded(), HapticScales(1.0, 1.0, 2.0), 1000)
+        val playback = HapticsPlayback(loaded(), HapticScales(1.0, 0.0, 2.0), 1000)
 
         assertFalse(playback.repeats)
         assertEquals(1200L, playback.hapticsEndUptime)
@@ -70,7 +70,7 @@ class HapticsPlaybackTest {
 
     @Test
     fun stretchesWhenCyclesStartAndHowLongTheyLast() {
-        val playback = repeatingPlayback(HapticScales(1.0, 1.0, 2.0))
+        val playback = repeatingPlayback(HapticScales(1.0, 0.0, 2.0))
 
         assertEquals(
             listOf(Triple(vibration, 1000L, 1200L), Triple(cycle, 1200L, 1500L), Triple(cycle, 1500L, 1800L)),
@@ -81,7 +81,7 @@ class HapticsPlaybackTest {
     @Test
     fun keepsCyclesBackToBackAtWholeMilliseconds() {
         // 33 ms at half the duration
-        val playback = repeatingPlayback(HapticScales(1.0, 1.0, 0.5), cycleMillis = 33)
+        val playback = repeatingPlayback(HapticScales(1.0, 0.0, 0.5), cycleMillis = 33)
 
         assertEquals(
             listOf(1050L to 1067L, 1067L to 1084L, 1084L to 1101L),

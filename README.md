@@ -28,13 +28,14 @@ object MyFormat : HapticFormat {
 val player = HapticPlayer(context, MyFormat)
 ```
 
-`decode` is called off the main thread. `source.readSibling` reads the files a haptic file refers to. It returns what a file plays, as a `HapticContent`, whose times are in 48000ths of a second unless they're named `…Millis`:
+`decode` is called off the main thread. `source.readSibling` reads the files a haptic file refers to. It returns what a file plays, as a `HapticContent`, whose times are in milliseconds:
 
-- `layers`: Vibrations, mixed together. A `Layer` is a sine following an amplitude and a frequency trajectory, each a sequence of `Segment`s that hold or fade, with amplitudes out of 65535 and frequencies in centihertz. After its last segment, a trajectory holds its last value.
-- `pulses`: `HapticPulse`s, each one period of a sawtooth at an amplitude from 0 to 1: rising from 0 to the amplitude in the first half, jumping to minus the amplitude, and rising back to 0.
+- `layers`: Vibrations, mixed together. A `Layer` is a sine following an amplitude and a frequency trajectory, each a sequence of `Segment`s that hold or fade, with amplitudes from 0 to 1 and frequencies from 0 to 1. A frequency of 0 is the lowest the device's actuator plays and 1 the highest, like the sharpness of Android's envelope effects, so the same haptics span the range of each device. After its last segment, a trajectory holds its last value.
+- `pulses`: `HapticPulse`s, each one period of a sawtooth at an amplitude from 0 to 1: rising from 0 to the amplitude in the first half, jumping to minus the amplitude, and rising back to 0. Its frequency from 0 to 1 tells how long the period lasts, and which primitive plays it.
 - `deviceEffects`: `DeviceEffect`s, vibration effects that only the device defines, such as Android's longer primitives.
 - `media`: `MediaClip`s, each a [link](#media) with when it starts, how long it plays and its volume. The audio of clips that start later, are cut off or play together is mixed into one track.
 - `loop`: A `HapticLoop`, layers, pulses and device effects that repeat after the others until the playback is aborted. Such a playback never completes by itself, and its duration is `Duration.INFINITE`.
+- `nativeEffect`: Optionally, all of the haptics, `loop` included, as one `VibrationEffect` that the device plays as it defines it, such as `VibrationEffect.parseFromXml` reads from a file. Levels 1, 2 and 4 play it instead of the rest while a playback is unscaled, plays from the start and plays alone, unless they're below the device's level. The rest still sets how long the playback lasts, and plays otherwise, also from when another playback starts along.
 
 ## How haptics play
 
@@ -46,11 +47,15 @@ How the haptics play depends on the haptic support level: the device's `hapticsC
 | 1 | Turned on while the mixed amplitude isn't 0 | Played alongside |
 | 2 | Amplitude steps following the mixed amplitude | Played alongside |
 | 3 | An OGG with the haptics and the media audio | In the OGG |
-| 4 | Envelope effects following the mixed amplitude and frequency | Played alongside |
+| 4 | Envelope effects following the mixed amplitude and frequency, or the haptics engine of the OS where the vibrator plays none | Played alongside |
 
-Levels 1, 2 and 4 play the loudest layer's frequency, where the device controls frequency. They play pulses as Android's short primitives: up to 113.5 Hz as low ticks, up to 197.5 Hz as clicks, and above that as ticks, with the pulse's amplitude as their scale. Devices without these primitives play short amplitude steps instead. Device effects play as the device plays them. While a pulse or device effect plays, the layers pause. It plays until a pulse or device effect that starts during it interrupts it, whatever their amplitudes. Of those starting together, the one with the higher amplitude plays, else the one with the higher frequency.
+Levels 1, 2 and 4 play the loudest layer's frequency, where the device controls frequency. They play pulses as Android's short primitives: up to a frequency of 0.22 as low ticks, up to 0.78 as clicks, and above that as ticks, with the pulse's amplitude as their scale. Devices without these primitives play short amplitude steps instead. Device effects play as the device plays them. While a pulse or device effect plays, the layers pause. It plays until a pulse or device effect that starts during it interrupts it, whatever their amplitudes. Of those starting together, the one with the higher amplitude plays, else the one with the higher frequency.
 
 Level 3 renders the layers and pulses into the OGG's haptic channel as they are, pulses resolved the same way, and leaves out device effects, which only the device can play.
+
+Level 4's envelope effects are Android's basic ones, which take the amplitude as an intensity and the frequency as a sharpness: Android maps them onto the strengths and frequencies that are felt on the device's actuator. They end silent, so haptics that end on an amplitude fade out over the shortest ramp the device plays.
+
+Some Android builds, such as Xiaomi's, ship a haptics engine in the OS that plays amplitude and frequency curves on vibrators without envelope effects. On devices that have it and no envelope effects, level 4 plays through that engine, and is the device's level, whatever lower level the vibrator alone has. Pass `3` to play OGGs there. The haptics play in the latest version of the engine's format that it says it plays. Its frequencies stand for the range of the device's actuator too, so those of the haptics map straight onto them.
 
 ## Media
 
@@ -72,7 +77,7 @@ If the media can't be reached or read, levels 1, 2 and 4 play the haptics alone.
 ## Caching
 
 - **OGGs and extracted media audio:** Kept as files in the app's cache directory, so they're rendered once and reused across app restarts.
-  - OGGs are named by a hash of the haptics, as scaled by `play`, and the location and volume of their media, so changed haptics are rendered again. Each combination of scales other than 1 renders an OGG of its own.
+  - OGGs are named by a hash of the haptics, as scaled by `play`, and the location and volume of their media, so changed haptics are rendered again. Each combination of scales other than 1 and of a frequency offset other than 0 renders an OGG of its own.
   - Extracted audio is named by a hash of the media's location and volume. Files linking the same media at the same volume share it. If the media at a location changes, call `clearCache()`.
 - **Media:** Streamed from URLs or read in place from files while rendering, never copied as a whole.
 - **Vibration effects and preloaded audio:** Kept in memory only, by `preload` until `unload`.
@@ -89,7 +94,7 @@ fun play(
     hapticSupportLevel: Int? = null,
     seekMillis: Long = 0,
     amplitudeScale: Double = 1.0,
-    frequencyScale: Double = 1.0,
+    frequencyOffset: Double = 0.0,
     durationScale: Double = 1.0,
     audioVolume: Double = 1.0,
     startCallback: (PlaybackStart) -> Unit = {},
@@ -104,7 +109,7 @@ Plays a haptic file, such as `player.play(path, seekMillis = 2000, durationScale
   - `hapticSupportLevel`: The level from 0 to 4 to play with, such as `3` to always play OGGs. `null` for the device's `hapticsCapabilities.hapticSupportLevel`.
   - `seekMillis`: Where to start playing, in milliseconds after the start of the playback, whose haptics and media `durationScale` stretched. The haptics and media start part-way through there, except pulses and device effects, which only play if they start there or later.
   - `amplitudeScale`: What to multiply the amplitude of each layer of the haptics with, up to full scale. 0 or more.
-  - `frequencyScale`: What to multiply the frequencies of the haptics with. More than 0.
+  - `frequencyOffset`: What to add to the frequencies of the haptics, from -1 to 1. They stay from 0 to 1.
   - `durationScale`: What to multiply the durations of the haptics with, such as `2` to play them half as fast. More than 0. Pulses stay pulses, each played as one primitive on levels 1, 2 and 4. Stretches the media's audio too, by 0.5 to 2.
   - `audioVolume`: The volume of the media's audio, from 0 for silence to 1 for the [volume its link sets](#media).
   - `startCallback`: Called when the playback starts, once its media is heard, unless it's aborted before. Its `PlaybackStart` has the `SystemClock.uptimeMillis()` at which the start of the playback played, or would have had it not been sought past, and how fast the media plays (`mediaSpeed`, 1 unless `durationScale` stretched its audio). `mediaPositionMillis()` is where in the media the playback is now. Start what plays along with the playback here, such as the [video of its media](#video-views).
@@ -112,9 +117,9 @@ Plays a haptic file, such as `player.play(path, seekMillis = 2000, durationScale
 - **Returns:** A callback that aborts the playback.
 - **Throws:** `IllegalArgumentException` for levels other than 0 to 4, and for the other parameters outside of their ranges.
 - **Behavior:**
-  - The scales change the haptics. `durationScale` also stretches the media's audio, keeping its pitch, so that both play in sync. The audio stretches by 0.5 to 2 at most: with a `durationScale` beyond that, the haptics and media drift apart. Otherwise the media plays at its own pitch and volume.
+  - The scales and the offset change the haptics. `durationScale` also stretches the media's audio, keeping its pitch, so that both play in sync. The audio stretches by 0.5 to 2 at most: with a `durationScale` beyond that, the haptics and media drift apart. Otherwise the media plays at its own pitch and volume.
   - Plays along with the playbacks playing already, of any of the app's players. Their haptics mix as if all their layers were layers of one file: on levels 1, 2 and 4, amplitudes add up, the loudest layer's frequency plays, and pulses play by the same rules. Whenever a playback starts, or is aborted before its haptics end, the vibrator plays the mix from then on, at the level of the latest playback. A pulse playing then plays on. On level 4, the haptics briefly drop out then, as envelope effects start silent. On level 3, the device mixes the haptic channels of the OGGs like their audio.
-  - Plays right away if the file is preloaded for that level. On level 3, scales other than 1 play another OGG than the preloaded one, so it loads in the background then, rendering the OGG unless it's cached.
+  - Plays right away if the file is preloaded for that level. On level 3, scales other than 1 and an offset other than 0 play another OGG than the preloaded one, so it loads in the background then, rendering the OGG unless it's cached.
   - Otherwise loads it in the background first, like `preload`, without keeping it in memory.
   - Media audio and OGGs that are too long to preload, about 5 s of 48 kHz stereo audio, or play from `seekMillis`, take a moment to be heard. The haptics wait for them, so that both play in sync.
   - Completes after the [duration](#fun-getmetadata) `getMetadata` reports, taking the durations of the media's audio and of the haptics as `durationScale` stretches them, minus `seekMillis`. If a layer ends on an amplitude other than 0, it completes when the trajectories end instead of never.
@@ -169,7 +174,11 @@ Deletes the cached OGGs and extracted media audio from disk, in the background: 
 
 ### `val hapticsCapabilities: HapticCapabilities`
 
-The haptic capabilities of the current device, as `hapticlabsplayer-core` determines them, including its `hapticSupportLevel`.
+The haptic capabilities of the current device, as `hapticlabsplayer-core` determines them, including its `hapticSupportLevel`. That is 4 where the haptics engine of the OS plays level 4, whatever level the vibrator has. Its `supportsVendorHaptics` tells whether the OS has that engine.
+
+### `val frequencyRangeHz: ClosedFloatingPointRange<Double>`
+
+The frequencies in hertz that the device's actuator plays frequencies of 0 and of 1 at, to convert from hertz with. As far as the device tells: otherwise 80 Hz to 230 Hz, which the actuators of phones typically play. Level 3's OGGs are rendered at these frequencies, while level 4 has Android map them, which may use less of the range. A pulse lasts a period of its frequency in 80 Hz to 230 Hz on every device, so that it lasts the same everywhere.
 
 ## Video views
 
@@ -188,8 +197,8 @@ The video starts when the playback does, from where it is, and then runs on its 
 
 ## Development
 
-- `./gradlew testDebugUnitTest` runs the unit tests. They cover playing along with playbacks, mixing, repeating, pulses, scaling, synthesizing and framing OGGs' haptic channel, seeking in envelopes, amplitude steps, envelope effects, the cache, WAV writing, mixing media and haptics durations.
-- `./gradlew connectedDebugAndroidTest` runs the instrumentation tests on a device or emulator. They cover OGG writing and rendering, loading, streaming, metadata and playback.
+- `./gradlew testDebugUnitTest` runs the unit tests. They cover playing along with playbacks, mixing, repeating, pulses, scaling, synthesizing and framing OGGs' haptic channel, seeking in envelopes, amplitude steps, envelope effects, effects of the OS's haptics engine, the cache, WAV writing, mixing media and haptics durations.
+- `./gradlew connectedDebugAndroidTest` runs the instrumentation tests on a device or emulator. They cover OGG writing and rendering, loading, streaming, metadata and playback, and on devices that play level 4 through the haptics engine of the OS, that they vibrate.
 - The native build fetches [libogg](https://github.com/xiph/ogg) and [libvorbis](https://github.com/xiph/vorbis), which encode OGGs, and [Sonic](https://github.com/waywardgeek/sonic), which stretches their audio in time, from GitHub.
 - To build against a local `hapticlabsplayer-core` instead of the published one, check out [HapticlabsAndroidPackage](https://github.com/HapticlabsIO/android-example) with its submodules. Then pass its path, as in `./gradlew -PhapticlabsAndroidPackageDir=../HapticlabsAndroidPackage assembleRelease`, or set the property in `~/.gradle/gradle.properties`.
 - The players build against a checkout of this repository through their `hapticsEngineDir` Gradle property, and Gradle doesn't allow different plugin versions in one build. So change the Android Gradle plugin and Kotlin versions in their `gradle/libs.versions.toml` files together with this one's.

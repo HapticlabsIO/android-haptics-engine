@@ -31,9 +31,8 @@ data class HapticMetadata(
  * layer ends on an amplitude other than 0, which it holds forever
  */
 internal fun vibrationDurationOf(layers: List<Layer>): Duration {
-    if (layers.any { (it.amplitude.lastOrNull()?.endValue ?: 0) != 0 }) {
+    if (layers.any { (it.amplitude.lastOrNull()?.endValue ?: 0f) != 0f }) {
         return Duration.INFINITE
     }
-    val lastAmplitudePoint = layers.maxOfOrNull { layer -> layer.amplitude.sumOf { it.duration } } ?: 0
-    return (lastAmplitudePoint / PERIODS_PER_MILLISECOND).milliseconds
+    return (layers.maxOfOrNull { layer -> layer.amplitude.sumOf { it.durationMillis } } ?: 0).milliseconds
 }

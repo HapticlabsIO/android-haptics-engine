@@ -8,7 +8,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.hapticlabs.hapticlabsplayer.core.HapticDevice
 import io.hapticlabs.hapticlabsplayer.core.LoadedAudio
-import io.hapticlabs.hapticlabsplayer.core.LoadedEffect
 import io.hapticlabs.hapticlabsplayer.core.UncompressedOGGFile
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,7 +43,7 @@ class HapticLoaderTest {
     private lateinit var mediaServer: TestHttpServer
 
     // test.mp4 has 4 s of stereo AAC, shorter than the 8192 ms of SINE_FADE, and longer than the
-    // 206.7 ms of CLICK_BETWEEN_VIBRATIONS
+    // 208 ms of CLICK_BETWEEN_VIBRATIONS
     private val hapticsDuration = 8192L
 
     @Before
@@ -69,7 +68,7 @@ class HapticLoaderTest {
 
     /** What plays a haptic file, with the effects of its haptics playing alone */
     private class Playable(
-        val effects: List<LoadedEffect>,
+        val effects: List<TimedEffect>,
         val audio: LoadedAudio?,
         val oggs: List<UncompressedOGGFile>,
         /** In milliseconds */
@@ -402,8 +401,8 @@ class HapticLoaderTest {
     fun playsPulsesAsPrimitivesBetweenTheRestOfTheHaptics() {
         val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2)
 
-        // The vibration until the click, the click, and the vibration after it, 320 / 48 ms later
-        assertEquals(listOf(0L, 100L, 107L), loaded.effects.map { it.startOffset }.sorted())
+        // The vibration until the click, the click, and the vibration after it, 8 ms later
+        assertEquals(listOf(0L, 100L, 108L), loaded.effects.map { it.startOffset }.sorted())
     }
 
     @Test
@@ -412,7 +411,7 @@ class HapticLoaderTest {
 
         val loaded = loader.load(path, TestFormat, hapticSupportLevel = 2, HapticScales.IDENTITY)
 
-        assertEquals(listOf(0L, 100L, 107L), loaded.effects.map { it.startOffset }.sorted())
+        assertEquals(listOf(0L, 100L, 108L), loaded.effects.map { it.startOffset }.sorted())
     }
 
     @Test
@@ -456,29 +455,29 @@ class HapticLoaderTest {
         val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, startPosition = 50)
 
         // The rest of the vibration until the click, the click, and the vibration after it
-        assertEquals(listOf(50L, 100L, 107L), loaded.effects.map { it.startOffset }.sorted())
+        assertEquals(listOf(50L, 100L, 108L), loaded.effects.map { it.startOffset }.sorted())
     }
 
     @Test
     fun leavesOutPulsesStartingBeforeTheStartPosition() {
         val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, startPosition = 101)
 
-        assertEquals(listOf(107L), loaded.effects.map { it.startOffset })
+        assertEquals(listOf(108L), loaded.effects.map { it.startOffset })
     }
 
     @Test
     fun scalesTheTimingOfEffectsWithPulsesStayingPulses() {
-        val scales = HapticScales(amplitude = 1.0, frequency = 1.0, duration = 2.0)
+        val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 2.0)
 
         val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, scales)
 
         // The click lasts two periods now, but still plays as a primitive
-        assertEquals(listOf(0L, 200L, 213L), loaded.effects.map { it.startOffset }.sorted())
+        assertEquals(listOf(0L, 200L, 216L), loaded.effects.map { it.startOffset }.sorted())
     }
 
     @Test
     fun lastsAsLongAsTheScaledHaptics() {
-        val scales = HapticScales(amplitude = 1.0, frequency = 1.0, duration = 2.0)
+        val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 2.0)
 
         val loaded = load(hapticFile(VIBRATION_SHORTER_THAN_ITS_FREQUENCY), hapticSupportLevel = 2, scales)
 
@@ -488,7 +487,7 @@ class HapticLoaderTest {
     @Test
     fun lastsAsLongAsTheStretchedAudio() {
         val path = hapticFile(VIBRATION_SHORTER_THAN_ITS_FREQUENCY, link = mediaFile().absolutePath)
-        val scales = HapticScales(amplitude = 1.0, frequency = 1.0, duration = 2.0)
+        val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 2.0)
 
         val loaded = load(path, hapticSupportLevel = 2, scales)
 
@@ -499,7 +498,7 @@ class HapticLoaderTest {
     @Test
     fun stretchesTheAudioAtMostTwofold() {
         val path = hapticFile(VIBRATION_SHORTER_THAN_ITS_FREQUENCY, link = mediaFile().absolutePath)
-        val scales = HapticScales(amplitude = 1.0, frequency = 1.0, duration = 4.0)
+        val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 4.0)
 
         val loaded = load(path, hapticSupportLevel = 2, scales)
 
@@ -509,7 +508,7 @@ class HapticLoaderTest {
     @Test
     fun rendersOggsWithStretchedAudio() {
         val path = hapticFile(VIBRATION_SHORTER_THAN_ITS_FREQUENCY, link = mediaFile().absolutePath)
-        val scales = HapticScales(amplitude = 1.0, frequency = 1.0, duration = 0.5)
+        val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 0.5)
 
         val loaded = load(path, hapticSupportLevel = 3, scales)
 
@@ -520,7 +519,7 @@ class HapticLoaderTest {
     @Test
     fun rendersOggsOfScaledHapticsSeparately() {
         val path = hapticFile(SINE_FADE)
-        val scales = HapticScales(amplitude = 1.0, frequency = 1.0, duration = 0.5)
+        val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 0.5)
 
         load(path, hapticSupportLevel = 3)
         val scaled = load(path, hapticSupportLevel = 3, scales)
@@ -534,7 +533,7 @@ class HapticLoaderTest {
         val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 3)
 
         assertEquals(3, channelCountOf(File(loaded.oggs.single().uncompressedPath)))
-        assertEquals(207L, loaded.duration)
+        assertEquals(208L, loaded.duration)
     }
 
     @Test

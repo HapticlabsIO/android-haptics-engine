@@ -8,7 +8,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class HapticContentTest {
     /** Vibrates for 100 ms */
     private val vibration =
-        Layer(listOf(Segment(4800, 30000, 0, false)), listOf(Segment(4800, 15000, 15000, false)))
+        Layer(listOf(Segment(100, 0.5f, 0f, false)), listOf(Segment(100, 0.375f, 0.375f, false)))
 
     private fun deviceEffect(startMillis: Long, durationMillis: Long) = DeviceEffect(startMillis, durationMillis) { null }
 
@@ -33,15 +33,46 @@ class HapticContentTest {
     }
 
     @Test
+    fun rejectsSegmentsOfNegativeDurations() {
+        assertThrows(IllegalArgumentException::class.java) { Segment(-1, 0f, 0f, false) }
+    }
+
+    @Test
+    fun rejectsLayersWithAmplitudesOutsideOfFullScale() {
+        val frequency = listOf(Segment(100, 0.375f, 0.375f, false))
+
+        assertThrows(IllegalArgumentException::class.java) { Layer(listOf(Segment(100, 1.1f, 0f, false)), frequency) }
+        assertThrows(IllegalArgumentException::class.java) { Layer(listOf(Segment(100, 0f, -0.1f, true)), frequency) }
+    }
+
+    @Test
+    fun rejectsLayersWithFrequenciesOutsideOf0To1() {
+        val amplitude = listOf(Segment(100, 0.5f, 0f, false))
+
+        assertThrows(IllegalArgumentException::class.java) { Layer(amplitude, listOf(Segment(100, 1.1f, 0f, false))) }
+        assertThrows(IllegalArgumentException::class.java) { Layer(amplitude, listOf(Segment(100, 0f, -0.1f, true))) }
+        // Hertz, which they were in before
+        assertThrows(IllegalArgumentException::class.java) { Layer(amplitude, listOf(Segment(100, 150f, 150f, false))) }
+    }
+
+    @Test
     fun rejectsPulsesOutsideOfTheirRanges() {
-        assertThrows(IllegalArgumentException::class.java) { HapticPulse(-1, 1f, 150f) }
-        assertThrows(IllegalArgumentException::class.java) { HapticPulse(0, 1.1f, 150f) }
-        assertThrows(IllegalArgumentException::class.java) { HapticPulse(0, 1f, 0f) }
+        assertThrows(IllegalArgumentException::class.java) { HapticPulse(-1, 1f, 0.5f) }
+        assertThrows(IllegalArgumentException::class.java) { HapticPulse(0, 1.1f, 0.5f) }
+        assertThrows(IllegalArgumentException::class.java) { HapticPulse(0, 1f, -0.1f) }
+        assertThrows(IllegalArgumentException::class.java) { HapticPulse(0, 1f, 1.1f) }
     }
 
     @Test
     fun pulsesLastOnePeriod() {
-        assertEquals(4800 + 320L, HapticPulse(4800, 1f, 150f).endTime)
+        assertEquals(4800 + 320L, HapticPulse(100, 1f, FREQUENCY_OF_150_HZ).endTime)
+    }
+
+    @Test
+    fun pulsesLastAPeriodOfTheFrequenciesActuatorsTypicallyPlay() {
+        // 80 Hz to 230 Hz
+        assertEquals(600L, HapticPulse(0, 1f, 0f).endTime)
+        assertEquals(209L, HapticPulse(0, 1f, 1f).endTime)
     }
 
     @Test
@@ -54,7 +85,7 @@ class HapticContentTest {
     @Test
     fun vibratesUntilTheLastPulseEnds() {
         // At 200 ms, lasting 1/150 s
-        val haptics = Haptics(listOf(vibration), listOf(HapticPulse(9600, 1f, 150f)))
+        val haptics = Haptics(listOf(vibration), listOf(HapticPulse(200, 1f, FREQUENCY_OF_150_HZ)))
 
         assertEquals(9920 / 48.0, vibrationDurationOf(haptics).inWholeMicroseconds / 1000.0, 1e-3)
     }
@@ -63,7 +94,7 @@ class HapticContentTest {
     fun scalingMovesDeviceEffectsWithoutStretchingThem() {
         val haptics = Haptics(listOf(vibration), deviceEffects = listOf(deviceEffect(150, 30)))
 
-        assertEquals(330L, hapticsDurationMsOf(haptics, HapticScales(1.0, 1.0, 2.0)))
-        assertEquals(45L, hapticsDurationMsOf(haptics, HapticScales(1.0, 1.0, 0.1)))
+        assertEquals(330L, hapticsDurationMsOf(haptics, HapticScales(1.0, 0.0, 2.0)))
+        assertEquals(45L, hapticsDurationMsOf(haptics, HapticScales(1.0, 0.0, 0.1)))
     }
 }

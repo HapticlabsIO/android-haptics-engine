@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import io.hapticlabs.hapticlabsplayer.core.HapticCapabilities
 import io.hapticlabs.hapticlabsplayer.core.HapticDevice
 import io.hapticlabs.hapticlabsplayer.core.HapticMediaPlayer
 import io.hapticlabs.hapticlabsplayer.core.getVibrator
@@ -20,11 +21,25 @@ import java.util.concurrent.Executors
  * Call all functions from the main thread.
  */
 internal class HapticEngine private constructor(context: Context) {
-    val device = HapticDevice(context)
+    private val device = HapticDevice(context)
+
+    /** The vendor engine, where it plays the envelope level: on devices without envelope effects */
+    private val vendorHaptics = if (device.capabilities.supportsEnvelopeEffects) null else device.vendorHaptics
+
+    /**
+     * What the device plays, with the level this plays on by default: the envelope level where
+     * the vendor engine plays it, whatever lower level the vibrator is of
+     */
+    val capabilities: HapticCapabilities = device.capabilities.let {
+        if (vendorHaptics != null && it.supportsOnOff) it.copy(hapticSupportLevel = HapticLoader.ENVELOPE_LEVEL) else it
+    }
+
+    /** The frequencies the device's actuator plays, as far as it tells */
+    val frequencyRange: FrequencyRange = frequencyRangeOf(device.capabilities)
     private val mediaPlayer = HapticMediaPlayer(context)
     private val renderCache = RenderCache(File(context.cacheDir, CACHE_DIRECTORY), HapticLoader.RENDER_VERSION)
-    private val loader = HapticLoader(context, device, renderCache)
-    private val hapticsMixer = HapticsMixer(loader, getVibrator(context))
+    private val loader = HapticLoader(context, device, renderCache, vendorHaptics, capabilities.hapticSupportLevel)
+    private val hapticsMixer = HapticsMixer(loader, HapticsOutput(getVibrator(context), vendorHaptics))
     private val loadExecutor = newBackgroundExecutor("HapticPlayer")
 
     // Separate from loading, so that reading metadata doesn't wait for renders

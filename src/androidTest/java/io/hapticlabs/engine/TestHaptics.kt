@@ -13,33 +13,63 @@ fun testAsset(name: String): ByteArray =
  * Haptics that [TestFormat] files play.
  */
 enum class TestHaptics(val content: HapticContent) {
-    /** Holds 4096 for 8192 ms, while fading from 100 Hz to 215.2 Hz */
+    /** Holds 0.0625 for 8192 ms, while its frequency fades from 0.25 to 0.75 */
     SINE_FADE(
-        HapticContent(listOf(Layer(listOf(Segment(393216, 4096, 0, false)), listOf(Segment(393216, 10000, 21520, true)))))
+        HapticContent(listOf(Layer(listOf(Segment(8192, 0.0625f, 0f, false)), listOf(Segment(8192, 0.25f, 0.75f, true)))))
     ),
 
     /** Vibrates for 100 ms, while its frequency lasts 500 ms */
     VIBRATION_SHORTER_THAN_ITS_FREQUENCY(
-        HapticContent(listOf(Layer(listOf(Segment(4800, 32768, 0, false)), listOf(Segment(24000, 15000, 15000, false)))))
+        HapticContent(listOf(Layer(listOf(Segment(100, 0.5f, 0f, false)), listOf(Segment(500, 0.5f, 0.5f, false)))))
     ),
 
-    /** 100 ms of vibration, a click of one period, 320 48000ths of a second, and another 100 ms of vibration, at 150 Hz */
+    /** 100 ms of vibration, a click of one period, 8 ms, and another 100 ms of vibration */
     CLICK_BETWEEN_VIBRATIONS(
         HapticContent(
             listOf(
                 Layer(
-                    listOf(Segment(4800, 32768, 0, false), Segment(320, 0, 32768, false), Segment(4800, 32768, 0, false)),
-                    listOf(Segment(9920, 15000, 15000, false))
+                    listOf(Segment(100, 0.5f, 0f, false), Segment(8, 0f, 0.5f, false), Segment(100, 0.5f, 0f, false)),
+                    listOf(Segment(208, 0.5f, 0.5f, false))
                 )
             ),
-            listOf(HapticPulse(4800, 1f, 150f))
+            listOf(HapticPulse(100, 1f, 0.3f))
         )
     ),
 
+    /** Like [CLICK_BETWEEN_VIBRATIONS], with vibrations of 300 ms, which outlast what the click leaves ringing */
+    CLICK_BETWEEN_LONG_VIBRATIONS(
+        HapticContent(
+            listOf(
+                Layer(
+                    listOf(Segment(300, 0.5f, 0f, false), Segment(8, 0f, 0.5f, false), Segment(300, 0.5f, 0f, false)),
+                    listOf(Segment(608, 0.5f, 0.5f, false))
+                )
+            ),
+            listOf(HapticPulse(300, 1f, 0.3f))
+        )
+    ),
+
+    /** Vibrates for 11 s, longer than an effect of the OS's haptics engine lasts */
+    LONG_VIBRATION(
+        HapticContent(listOf(Layer(listOf(Segment(11000, 0.5f, 0f, false)), listOf(Segment(11000, 0.5f, 0.5f, false)))))
+    ),
+
+    /**
+     * Vibrates for 10 s, at an amplitude that alternates every 20 ms: in more ramps than
+     * an effect of the OS's haptics engine holds
+     */
+    BUSY_VIBRATION(HapticContent(listOf(Layer(alternatingAmplitude(stepCount = 500), listOf(Segment(10000, 0.5f, 0.5f, false)))))),
+
     /** Vibrates for 100 ms and then holds that amplitude forever */
     ENDS_ON_AN_AMPLITUDE(
-        HapticContent(listOf(Layer(listOf(Segment(4800, 32768, 32768, false)), listOf(Segment(4800, 15000, 15000, false)))))
+        HapticContent(listOf(Layer(listOf(Segment(100, 0.5f, 0.5f, false)), listOf(Segment(100, 0.5f, 0.5f, false)))))
     )
+}
+
+/** @return An amplitude that alternates between half and a quarter of full scale every 20 ms, [stepCount] times */
+private fun alternatingAmplitude(stepCount: Int): List<Segment> {
+    val amplitudeOf = { step: Int -> if (step == stepCount) 0f else if (step % 2 == 0) 0.5f else 0.25f }
+    return List(stepCount) { Segment(20, amplitudeOf(it), amplitudeOf(it + 1), false) }
 }
 
 /**

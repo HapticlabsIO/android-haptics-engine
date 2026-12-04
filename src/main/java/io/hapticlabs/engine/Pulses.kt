@@ -20,11 +20,12 @@ internal data class Pulse(
     val span: TimeSpan,
     /** From 0 to 1, where 1 is full scale */
     val amplitude: Double,
-    val frequencyHz: Double,
+    /** From 0 to 1 */
+    val frequency: Double,
     /** What plays in place of [primitive], if anything */
     val deviceEffect: ScaledDeviceEffect? = null
 ) {
-    val primitive: Primitive get() = primitiveAt(frequencyHz)
+    val primitive: Primitive get() = primitiveAt(frequency)
 }
 
 /**
@@ -33,9 +34,9 @@ internal data class Pulse(
 internal data class ScaledDeviceEffect(val effect: DeviceEffect, val amplitudeScale: Double)
 
 // The primitive a pulse plays as depends on its frequency: low ticks are lowest, then clicks, then
-// ticks. Like Hapticlabs Studio's Android export
-private const val LOW_TICK_MAX_FREQUENCY_HZ = 113.5
-private const val CLICK_MAX_FREQUENCY_HZ = 197.5
+// ticks. Like Hapticlabs Studio's Android export, which tells them apart at 113.5 Hz and 197.5 Hz
+private val LOW_TICK_MAX_FREQUENCY = FrequencyRange.DEFAULT.frequencyOf(113.5)
+private val CLICK_MAX_FREQUENCY = FrequencyRange.DEFAULT.frequencyOf(197.5)
 
 /**
  * Resolves pulses that coincide, as actuators play one primitive at a time: a pulse plays until a
@@ -69,7 +70,7 @@ internal fun playedPulsesOf(pulses: List<Pulse>): List<Pulse> {
 }
 
 private fun Pulse.beatsStartingTogetherWith(other: Pulse): Boolean =
-    if (amplitude != other.amplitude) amplitude > other.amplitude else frequencyHz > other.frequencyHz
+    if (amplitude != other.amplitude) amplitude > other.amplitude else frequency > other.frequency
 
 /**
  * @return The spans from 0 until [duration] in which none of the [pulses] play, in order
@@ -89,8 +90,8 @@ internal fun spansBetween(pulses: List<Pulse>, duration: Long): List<TimeSpan> {
     return spans
 }
 
-private fun primitiveAt(frequencyHz: Double): Primitive = when {
-    frequencyHz <= LOW_TICK_MAX_FREQUENCY_HZ -> Primitive.LOW_TICK
-    frequencyHz <= CLICK_MAX_FREQUENCY_HZ -> Primitive.CLICK
+private fun primitiveAt(frequency: Double): Primitive = when {
+    frequency <= LOW_TICK_MAX_FREQUENCY -> Primitive.LOW_TICK
+    frequency <= CLICK_MAX_FREQUENCY -> Primitive.CLICK
     else -> Primitive.TICK
 }

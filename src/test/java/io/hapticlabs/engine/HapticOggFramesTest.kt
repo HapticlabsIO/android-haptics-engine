@@ -9,10 +9,10 @@ import java.nio.ByteOrder
 class HapticOggFramesTest {
     /** Holds full scale for 100 ms at 1000 Hz */
     private val haptics = Haptics(
-        listOf(Layer(listOf(Segment(4800, 65535, 0, false)), listOf(Segment(4800, 100000, 100000, false))))
+        listOf(Layer(listOf(Segment(100, 1f, 0f, false)), listOf(Segment(100, 1f, 1f, false))))
     )
 
-    private fun synth() = HapticSynth(PlacedHaptics(haptics, HapticScales.IDENTITY, 0))
+    private fun synth() = HapticSynth(PlacedHaptics(haptics, HapticScales.IDENTITY, 0), FrequencyRange(0.0, 1000.0))
 
     private fun hapticSamples(count: Int): FloatArray {
         val synth = synth()

@@ -76,7 +76,9 @@ internal class PlacedHaptics(
      * A part with its haptics scaled and at their times in the mix.
      */
     private inner class PlacedPart(private val part: HapticsPart) {
-        val layers = part.haptics.layers.map { it.withAmplitudesScaledBy(scales.amplitude) }
+        val layers = part.haptics.layers.map {
+            it.withAmplitudesScaledBy(scales.amplitude).withFrequenciesOffsetBy(scales.frequencyOffset)
+        }
 
         private val hapticPulses = part.haptics.pulses.mapNotNull { pulse ->
             val amplitude = (pulse.amplitude * scales.amplitude).coerceAtMost(1.0)
@@ -84,7 +86,7 @@ internal class PlacedHaptics(
                 Pulse(
                     TimeSpan(placed(pulse.startTime), placed(pulse.endTime)),
                     amplitude,
-                    pulse.frequencyHz * scales.frequency
+                    (pulse.frequency + scales.frequencyOffset).coerceIn(0.0, 1.0)
                 )
             } else {
                 null
@@ -112,10 +114,10 @@ internal class PlacedHaptics(
         )
 
         fun amplitudeRampsOf(layer: Int): List<Ramp> =
-            trajectoryRamps(layer) { it.amplitude }.map { placed(it, 1.0) }.mapNotNull { it.until(part.endTime) }
+            trajectoryRamps(layer) { it.amplitude }.map { placed(it) }.mapNotNull { it.until(part.endTime) }
 
         fun frequencyRampsOf(layer: Int): List<Ramp> =
-            trajectoryRamps(layer) { it.frequency }.map { placed(it, scales.frequency) }.mapNotNull { it.until(part.endTime) }
+            trajectoryRamps(layer) { it.frequency }.map { placed(it) }.mapNotNull { it.until(part.endTime) }
 
         private fun trajectoryRamps(layer: Int, trajectoryOf: (Layer) -> List<Segment>): List<Ramp> =
             layers.getOrNull(layer)?.let { rampsOf(trajectoryOf(it), part.haptics.duration) }.orEmpty()
@@ -125,8 +127,7 @@ internal class PlacedHaptics(
          */
         private fun placed(time: Long): Long = part.startTime + (time * scales.duration).roundToLong()
 
-        private fun placed(ramp: Ramp, valueScale: Double) =
-            Ramp(placed(ramp.startTime), placed(ramp.endTime), ramp.startValue * valueScale, ramp.endValue * valueScale)
+        private fun placed(ramp: Ramp) = Ramp(placed(ramp.startTime), placed(ramp.endTime), ramp.startValue, ramp.endValue)
     }
 }
 
@@ -184,11 +185,6 @@ internal fun pulsePlayingAt(time: Long, pulses: List<Pulse>): Pulse? =
  * @return Whether [pulse] plays on
  */
 internal fun playsOn(pulse: Pulse, pulses: List<Pulse>): Boolean = pulses.any {
-    it.span.start == pulse.span.start && it.amplitude == pulse.amplitude && it.frequencyHz == pulse.frequencyHz &&
+    it.span.start == pulse.span.start && it.amplitude == pulse.amplitude && it.frequency == pulse.frequency &&
             it.deviceEffect == pulse.deviceEffect
 }
-
-/**
- * @return [millis] in 48000ths of a second
- */
-internal fun periodsOf(millis: Long): Long = millis * PERIODS_PER_MILLISECOND.roundToLong()

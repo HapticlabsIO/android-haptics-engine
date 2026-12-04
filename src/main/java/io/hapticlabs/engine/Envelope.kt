@@ -12,7 +12,8 @@ internal data class EnvelopePoint(
     val time: Double,
     /** From 0 to 1, where 1 is full scale */
     val amplitude: Double,
-    val frequencyHz: Double
+    /** From 0 to 1, see [Layer.frequency] */
+    val frequency: Double
 )
 
 /**
@@ -20,13 +21,11 @@ internal data class EnvelopePoint(
  */
 internal data class TimeSpan(val start: Long, val end: Long)
 
-internal const val PERIODS_PER_MILLISECOND = 48.0
-internal const val FULL_SCALE_AMPLITUDE = 65535.0
-internal const val CENTIHERTZ_PER_HERTZ = 100.0
+private const val FULL_SCALE_AMPLITUDE = 1.0
 
 // Far below what actuators resolve, so leaving out points within them changes nothing
 private const val AMPLITUDE_TOLERANCE = 1e-6
-private const val FREQUENCY_TOLERANCE_HZ = 1e-4
+private const val FREQUENCY_TOLERANCE = 1e-6
 
 /**
  * A layer's amplitude and frequency trajectories, as ramps back to back from 0.
@@ -86,7 +85,7 @@ internal fun envelopeFrom(startTime: Double, envelope: List<EnvelopePoint>): Lis
     val pointAtStart = EnvelopePoint(
         startTime,
         Line(before.amplitude, after.amplitude).valueAt(fraction),
-        Line(before.frequencyHz, after.frequencyHz).valueAt(fraction)
+        Line(before.frequency, after.frequency).valueAt(fraction)
     )
     return listOf(pointAtStart) + kept
 }
@@ -114,8 +113,8 @@ private fun mixedEnvelopeBetween(
             for (fraction in listOf(pieceStart, pieceEnd)) {
                 points += EnvelopePoint(
                     (start + (end - start) * fraction) / PERIODS_PER_MILLISECOND,
-                    min(totalAmplitude.valueAt(fraction), FULL_SCALE_AMPLITUDE) / FULL_SCALE_AMPLITUDE,
-                    loudestFrequency.valueAt(fraction) / CENTIHERTZ_PER_HERTZ
+                    min(totalAmplitude.valueAt(fraction), FULL_SCALE_AMPLITUDE),
+                    loudestFrequency.valueAt(fraction)
                 )
             }
         }
@@ -172,15 +171,16 @@ internal class RampCursor(val ramps: List<Ramp>) {
 internal fun rampsOf(segments: List<Segment>, duration: Long): List<Ramp> {
     val ramps = mutableListOf<Ramp>()
     var time = 0L
-    for (segment in segments.filter { it.duration > 0 }) {
+    for (segment in segments.filter { it.durationMillis > 0 }) {
         val endValue = if (segment.fades) segment.endValue else segment.startValue
-        ramps += Ramp(time, time + segment.duration, segment.startValue.toDouble(), endValue.toDouble())
-        time += segment.duration
+        val endTime = time + periodsOf(segment.durationMillis)
+        ramps += Ramp(time, endTime, segment.startValue.toDouble(), endValue.toDouble())
+        time = endTime
     }
 
     // After its last segment, the synth holds that segment's end value
     if (time < duration) {
-        val heldValue = (segments.lastOrNull()?.endValue ?: 0).toDouble()
+        val heldValue = (segments.lastOrNull()?.endValue ?: 0f).toDouble()
         ramps += Ramp(time, duration, heldValue, heldValue)
     }
     return ramps
@@ -237,5 +237,5 @@ private fun liesOnLineBetween(before: EnvelopePoint, middle: EnvelopePoint, afte
     }
     val fraction = (middle.time - before.time) / (after.time - before.time)
     return abs(Line(before.amplitude, after.amplitude).valueAt(fraction) - middle.amplitude) < AMPLITUDE_TOLERANCE &&
-            abs(Line(before.frequencyHz, after.frequencyHz).valueAt(fraction) - middle.frequencyHz) < FREQUENCY_TOLERANCE_HZ
+            abs(Line(before.frequency, after.frequency).valueAt(fraction) - middle.frequency) < FREQUENCY_TOLERANCE
 }

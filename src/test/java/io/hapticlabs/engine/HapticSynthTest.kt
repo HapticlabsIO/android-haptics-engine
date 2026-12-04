@@ -7,12 +7,13 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class HapticSynthTest {
-    /** Holds [amplitude] for 100 ms at [frequency] centihertz, then is silent */
-    private fun hold(amplitude: Int, frequency: Int) =
-        Layer(listOf(Segment(4800, amplitude, 0, false)), listOf(Segment(4800, frequency, frequency, false)))
+    /** Holds [amplitude] for 100 ms at [frequency], then is silent */
+    private fun hold(amplitude: Float, frequency: Float) =
+        Layer(listOf(Segment(100, amplitude, 0f, false)), listOf(Segment(100, frequency, frequency, false)))
 
+    /** Layers at frequencies from 0 to 1 play at 0 Hz to 1000 Hz. Pulses last a period of 80 Hz to 230 Hz */
     private fun samplesOf(haptics: Haptics, count: Int, scales: HapticScales = HapticScales.IDENTITY): FloatArray {
-        val synth = HapticSynth(PlacedHaptics(haptics, scales, 0))
+        val synth = HapticSynth(PlacedHaptics(haptics, scales, 0), FrequencyRange(0.0, 1000.0))
         return FloatArray(count) { synth.nextSample() }
     }
 
@@ -28,14 +29,14 @@ class HapticSynthTest {
 
     @Test
     fun playsALayerAsASineFollowingItsAmplitudeAndFrequency() {
-        val samples = samplesOf(Haptics(listOf(hold(32768, 100000))), 4800)
+        val samples = samplesOf(Haptics(listOf(hold(0.5f, 1f))), 4800)
 
-        assertArrayEquals(sine(32768 / 65535.0, 1000.0, 4800), samples, 1e-4f)
+        assertArrayEquals(sine(0.5, 1000.0, 4800), samples, 1e-4f)
     }
 
     @Test
     fun isSilentAfterTheHaptics() {
-        val samples = samplesOf(Haptics(listOf(hold(65535, 15000))), 4810)
+        val samples = samplesOf(Haptics(listOf(hold(1f, 0.15f))), 4810)
 
         assertArrayEquals(FloatArray(10), samples.copyOfRange(4800, 4810), 0f)
     }
@@ -44,8 +45,8 @@ class HapticSynthTest {
     fun keepsThePhaseWhereTheFrequencyChanges() {
         // A period at 1000 Hz, then 500 Hz
         val layer = Layer(
-            listOf(Segment(144, 65535, 65535, false)),
-            listOf(Segment(48, 100000, 50000, false), Segment(96, 50000, 50000, false))
+            listOf(Segment(3, 1f, 1f, false)),
+            listOf(Segment(1, 1f, 0.5f, false), Segment(2, 0.5f, 0.5f, false))
         )
 
         val samples = samplesOf(Haptics(listOf(layer)), 144)
@@ -56,27 +57,28 @@ class HapticSynthTest {
 
     @Test
     fun playsAPulseAsAPeriodOfASawtooth() {
-        val samples = samplesOf(Haptics(emptyList(), listOf(HapticPulse(100, 0.5f, 150f))), 500)
+        // From 2 ms, sample 96, for 320 samples
+        val samples = samplesOf(Haptics(emptyList(), listOf(HapticPulse(2, 0.5f, FREQUENCY_OF_150_HZ))), 500)
 
-        assertArrayEquals(FloatArray(100), samples.copyOfRange(0, 100), 0f)
-        assertArrayEquals(sawtooth(0.5, 150.0, 320), samples.copyOfRange(100, 420), 1e-5f)
-        assertArrayEquals(FloatArray(80), samples.copyOfRange(420, 500), 0f)
+        assertArrayEquals(FloatArray(96), samples.copyOfRange(0, 96), 0f)
+        assertArrayEquals(sawtooth(0.5, 150.0, 320), samples.copyOfRange(96, 416), 1e-5f)
+        assertArrayEquals(FloatArray(84), samples.copyOfRange(416, 500), 0f)
     }
 
     @Test
     fun cutsAPulseShortWhereTheNextStarts() {
-        val pulses = listOf(HapticPulse(0, 1f, 150f), HapticPulse(100, 1f, 150f))
+        val pulses = listOf(HapticPulse(0, 1f, FREQUENCY_OF_150_HZ), HapticPulse(2, 1f, FREQUENCY_OF_150_HZ))
 
-        val samples = samplesOf(Haptics(emptyList(), pulses), 420)
+        val samples = samplesOf(Haptics(emptyList(), pulses), 416)
 
-        assertArrayEquals(sawtooth(1.0, 150.0, 100), samples.copyOfRange(0, 100), 1e-5f)
-        assertArrayEquals(sawtooth(1.0, 150.0, 320), samples.copyOfRange(100, 420), 1e-5f)
+        assertArrayEquals(sawtooth(1.0, 150.0, 96), samples.copyOfRange(0, 96), 1e-5f)
+        assertArrayEquals(sawtooth(1.0, 150.0, 320), samples.copyOfRange(96, 416), 1e-5f)
     }
 
     @Test
     fun jumpsFromFullScaleToMinusFullScaleHalfwayThroughAPulse() {
         // 320 samples a period
-        val samples = samplesOf(Haptics(emptyList(), listOf(HapticPulse(0, 1f, 150f))), 321)
+        val samples = samplesOf(Haptics(emptyList(), listOf(HapticPulse(0, 1f, FREQUENCY_OF_150_HZ))), 321)
 
         val atIndices = listOf(0, 80, 159, 160, 240, 319, 320).map { samples[it].toDouble() }
         val expected = listOf(0.0, 0.5, 159 / 160.0, -1.0, -0.5, -1 / 160.0, 0.0)
@@ -85,7 +87,7 @@ class HapticSynthTest {
 
     @Test
     fun addsUpLayersAndPulsesUpToFullScale() {
-        val haptics = Haptics(listOf(hold(65535, 1200), hold(65535, 1200)), listOf(HapticPulse(0, 1f, 150f)))
+        val haptics = Haptics(listOf(hold(1f, 0.012f), hold(1f, 0.012f)), listOf(HapticPulse(0, 1f, FREQUENCY_OF_150_HZ)))
 
         val samples = samplesOf(haptics, 320)
 
@@ -102,12 +104,12 @@ class HapticSynthTest {
 
     @Test
     fun playsTheHapticsScaled() {
-        val haptics = Haptics(listOf(hold(65535, 100000)), listOf(HapticPulse(4800, 0.25f, 150f)))
+        val haptics = Haptics(listOf(hold(1f, 1f)), listOf(HapticPulse(100, 0.25f, FREQUENCY_OF_150_HZ)))
 
-        val samples = samplesOf(haptics, 2560, HapticScales(amplitude = 0.5, frequency = 0.5, duration = 0.5))
+        val samples = samplesOf(haptics, 2560, HapticScales(amplitude = 0.5, frequencyOffset = -0.5, duration = 0.5))
 
-        // Half as loud, at half the frequency, for half the time
+        // Half as loud, at a frequency 0.5 lower, for half the time. The pulse's is 0 then, 80 Hz
         assertArrayEquals(sine(0.5, 500.0, 2400), samples.copyOfRange(0, 2400), 1e-4f)
-        assertEquals(0.125 * 2 * 75 * 40 / 48000, samples[2440].toDouble(), 1e-5)
+        assertEquals(0.125 * 2 * 80 * 40 / 48000, samples[2440].toDouble(), 1e-5)
     }
 }

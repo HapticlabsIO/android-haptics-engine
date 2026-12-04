@@ -6,7 +6,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 class HapticMetadataTest {
-    private val silentTrajectory = listOf(Segment(0, 0, 0, false))
+    private val silentTrajectory = listOf(Segment(0, 0f, 0f, false))
 
     private fun layerOf(amplitude: List<Segment>, frequency: List<Segment> = silentTrajectory) =
         Layer(amplitude, frequency)
@@ -18,9 +18,9 @@ class HapticMetadataTest {
     fun vibratesUntilTheLastAmplitudePointOfAnyLayer() {
         val layers = layersWith(
             // Fades in and out over 200 ms
-            0 to layerOf(listOf(Segment(4800, 0, 65535, true), Segment(4800, 65535, 0, true))),
-            // Holds 4096 for 400 ms, then jumps to 0
-            1 to layerOf(listOf(Segment(19200, 4096, 0, false)))
+            0 to layerOf(listOf(Segment(100, 0f, 1f, true), Segment(100, 1f, 0f, true))),
+            // Holds 0.0625 for 400 ms, then jumps to 0
+            1 to layerOf(listOf(Segment(400, 0.0625f, 0f, false)))
         )
 
         assertEquals(400.milliseconds, vibrationDurationOf(layers))
@@ -29,9 +29,9 @@ class HapticMetadataTest {
     @Test
     fun vibratesForeverIfALayerEndsOnAnAmplitude() {
         val layers = layersWith(
-            0 to layerOf(listOf(Segment(4800, 0, 65535, true), Segment(4800, 65535, 0, true))),
-            // Holds 0 for 100 ms, then jumps to 4096
-            1 to layerOf(listOf(Segment(4800, 0, 4096, false)))
+            0 to layerOf(listOf(Segment(100, 0f, 1f, true), Segment(100, 1f, 0f, true))),
+            // Holds 0 for 100 ms, then jumps to 0.0625
+            1 to layerOf(listOf(Segment(100, 0f, 0.0625f, false)))
         )
 
         assertEquals(Duration.INFINITE, vibrationDurationOf(layers))
@@ -40,7 +40,7 @@ class HapticMetadataTest {
     @Test
     fun ignoresLongerFrequencyTrajectories() {
         val layers = layersWith(
-            0 to layerOf(listOf(Segment(4800, 65535, 0, false)), listOf(Segment(48000, 10000, 20000, true)))
+            0 to layerOf(listOf(Segment(100, 1f, 0f, false)), listOf(Segment(1000, 0.25f, 0.5f, true)))
         )
 
         assertEquals(100.milliseconds, vibrationDurationOf(layers))

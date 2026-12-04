@@ -10,9 +10,11 @@ import kotlin.math.sin
  * [sawtoothAt]), all added up and clipped to full scale.
  *
  * @param haptics The haptics as they play, scaled and placed from 0 on
+ * @param frequencyRange The frequencies the layers play at. Pulses last a period of
+ * [FrequencyRange.DEFAULT], whatever it is
  */
-internal class HapticSynth(haptics: PlacedHaptics) {
-    private val oscillators = haptics.rampsUntil(haptics.endTime).map { Oscillator(it) }
+internal class HapticSynth(haptics: PlacedHaptics, frequencyRange: FrequencyRange) {
+    private val oscillators = haptics.rampsUntil(haptics.endTime).map { Oscillator(it, frequencyRange) }
 
     // Device effects, which only the device can play, are left out
     private val pulses = playedPulsesOf(haptics.pulses().filter { it.deviceEffect == null })
@@ -30,7 +32,7 @@ internal class HapticSynth(haptics: PlacedHaptics) {
             pulseIndex++
         }
         pulses.getOrNull(pulseIndex)?.takeIf { it.span.start <= time }?.let { pulse ->
-            sample += pulse.amplitude * sawtoothAt(pulse.frequencyHz.toDouble() * (time - pulse.span.start) / PERIODS_PER_SECOND)
+            sample += pulse.amplitude * sawtoothAt(FrequencyRange.DEFAULT.hertzOf(pulse.frequency) * (time - pulse.span.start) / PERIODS_PER_SECOND)
         }
         time++
         return sample.coerceIn(-1.0, 1.0).toFloat()
@@ -39,7 +41,7 @@ internal class HapticSynth(haptics: PlacedHaptics) {
     /**
      * Plays a layer's ramps, for times that follow each other one by one.
      */
-    private class Oscillator(ramps: LayerRamps) {
+    private class Oscillator(ramps: LayerRamps, private val frequencyRange: FrequencyRange) {
         private val amplitudes = RampCursor(ramps.amplitude)
         private val frequencies = RampCursor(ramps.frequency)
         private val endTime = minOf(ramps.amplitude.lastOrNull()?.endTime ?: 0, ramps.frequency.lastOrNull()?.endTime ?: 0)
@@ -51,9 +53,9 @@ internal class HapticSynth(haptics: PlacedHaptics) {
             if (time >= endTime) {
                 return 0.0
             }
-            val amplitude = amplitudes.rampAt(time).valueAt(time) / FULL_SCALE_AMPLITUDE
+            val amplitude = amplitudes.rampAt(time).valueAt(time)
             val sample = amplitude * sin(2 * PI * phase)
-            phase += frequencies.rampAt(time).valueAt(time) / CENTIHERTZ_PER_HERTZ / PERIODS_PER_SECOND
+            phase += frequencyRange.hertzOf(frequencies.rampAt(time).valueAt(time)) / PERIODS_PER_SECOND
             phase -= floor(phase)
             return sample
         }

@@ -1,7 +1,9 @@
 package io.hapticlabs.engine
 
+import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -10,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -342,7 +345,9 @@ class HapticPlayerTest {
             { player.play(sineFadePath, seekMillis = -1) {} },
             { player.play(sineFadePath, amplitudeScale = -0.1) {} },
             { player.play(sineFadePath, amplitudeScale = Double.POSITIVE_INFINITY) {} },
-            { player.play(sineFadePath, frequencyScale = 0.0) {} },
+            { player.play(sineFadePath, frequencyOffset = 1.1) {} },
+            { player.play(sineFadePath, frequencyOffset = -1.1) {} },
+            { player.play(sineFadePath, frequencyOffset = Double.NaN) {} },
             { player.play(sineFadePath, durationScale = 0.0) {} },
             { player.play(sineFadePath, durationScale = Double.NaN) {} },
             { player.play(sineFadePath, audioVolume = 1.1) {} },
@@ -490,8 +495,8 @@ class HapticPlayerTest {
         assertEquals(2, renderedFiles("ogg").size)
     }
 
-    /** Vibrates at half of full scale and 150 Hz for 100 ms */
-    private val vibration = Layer(listOf(Segment(4800, 32768, 0, false)), listOf(Segment(4800, 15000, 15000, false)))
+    /** Vibrates at half of full scale for 100 ms */
+    private val vibration = Layer(listOf(Segment(100, 0.5f, 0f, false)), listOf(Segment(100, 0.5f, 0.5f, false)))
 
     /**
      * A format whose files all play [content], whatever they hold.
@@ -510,9 +515,8 @@ class HapticPlayerTest {
         return fixedPlayer
     }
 
-    @Test
-    fun playsHapticsThatRepeatUntilAborted() {
-        val repeating = playerOf(HapticContent(listOf(vibration), loop = HapticLoop(100, 150, listOf(vibration))))
+    private fun assertRepeatsUntilAborted(content: HapticContent) {
+        val repeating = playerOf(content)
         for (hapticSupportLevel in listOf(2, 3, 4)) {
             val completion = CountDownLatch(1)
             lateinit var abortPlayback: () -> Unit
@@ -526,6 +530,22 @@ class HapticPlayerTest {
 
             assertTrue("Level $hapticSupportLevel", completion.await(1, TimeUnit.SECONDS))
         }
+    }
+
+    @Test
+    fun playsHapticsThatRepeatUntilAborted() {
+        assertRepeatsUntilAborted(HapticContent(listOf(vibration), loop = HapticLoop(100, 150, listOf(vibration))))
+    }
+
+    @Test
+    fun playsNativeEffectsThatRepeatUntilAborted() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        // 100 ms of vibration, then repeating 100 ms of vibration and 50 ms of silence
+        val nativeEffect = VibrationEffect.createWaveform(longArrayOf(0, 100, 0, 100, 50), 2)
+
+        assertRepeatsUntilAborted(
+            HapticContent(listOf(vibration), loop = HapticLoop(100, 150, listOf(vibration)), nativeEffect = nativeEffect)
+        )
     }
 
     @Test
@@ -546,17 +566,23 @@ class HapticPlayerTest {
     }
 
     /**
+     * @param nativeEffect The native effect of the content with the device effect
      * @return The amplitude scales that a device effect was created with, by loading it and playing
      * it to its end on [hapticSupportLevel]
      */
-    private fun amplitudeScalesOfDeviceEffectPlayedOn(hapticSupportLevel: Int, amplitudeScale: Double): List<Float> {
+    private fun amplitudeScalesOfDeviceEffectPlayedOn(
+        hapticSupportLevel: Int,
+        amplitudeScale: Double,
+        nativeEffect: VibrationEffect? = null
+    ): List<Float> {
         val amplitudeScales = CopyOnWriteArrayList<Float>()
         val deviceEffect = DeviceEffect(startMillis = 20, durationMillis = 30) { scale ->
             amplitudeScales += scale
             null
         }
         val completion = CountDownLatch(1)
-        val deviceEffectPlayer = playerOf(HapticContent(emptyList(), deviceEffects = listOf(deviceEffect)))
+        val deviceEffectPlayer =
+            playerOf(HapticContent(emptyList(), deviceEffects = listOf(deviceEffect), nativeEffect = nativeEffect))
 
         instrumentation.runOnMainSync {
             deviceEffectPlayer.play("deviceEffect", hapticSupportLevel, amplitudeScale = amplitudeScale) {
@@ -583,6 +609,48 @@ class HapticPlayerTest {
     @Test
     fun playsNoDeviceEffectsOnTheOggLevel() {
         assertEquals(emptyList<Float>(), amplitudeScalesOfDeviceEffectPlayedOn(hapticSupportLevel = 3, amplitudeScale = 1.0))
+    }
+
+    /**
+     * @return The levels with vibration effects that are the device's level or above, if
+     * [fromTheDevicesOn], otherwise those below it
+     */
+    private fun effectLevels(fromTheDevicesOn: Boolean): List<Int> =
+        listOf(1, 2, 4).filter { (it >= player.hapticsCapabilities.hapticSupportLevel) == fromTheDevicesOn }
+
+    @Test
+    fun playsTheNativeEffectInsteadOfTheRestOfTheHapticsWhileUnscaled() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val nativeEffect = VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE)
+
+        for (hapticSupportLevel in effectLevels(fromTheDevicesOn = true)) {
+            // Neither loading nor playing it creates the device effect
+            assertEquals(
+                "Level $hapticSupportLevel",
+                emptyList<Float>(),
+                amplitudeScalesOfDeviceEffectPlayedOn(hapticSupportLevel, amplitudeScale = 1.0, nativeEffect)
+            )
+            assertEquals(
+                "Level $hapticSupportLevel",
+                listOf(0.5f),
+                amplitudeScalesOfDeviceEffectPlayedOn(hapticSupportLevel, amplitudeScale = 0.5, nativeEffect)
+            )
+        }
+    }
+
+    @Test
+    fun playsTheRestOfTheHapticsOnLevelsBelowTheDevicesOwn() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val nativeEffect = VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE)
+
+        for (hapticSupportLevel in effectLevels(fromTheDevicesOn = false)) {
+            // Loading creates it unscaled, as without a native effect
+            assertEquals(
+                "Level $hapticSupportLevel",
+                listOf(1f),
+                amplitudeScalesOfDeviceEffectPlayedOn(hapticSupportLevel, amplitudeScale = 1.0, nativeEffect)
+            )
+        }
     }
 
     @Test

@@ -26,10 +26,10 @@ class HapticOggTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    /** Holds half of full scale at 150 Hz for a second */
-    private val haptics = Haptics(listOf(Layer(listOf(Segment(48000, 32768, 0, false)), listOf(Segment(48000, 15000, 15000, false)))))
+    /** Holds half of full scale for a second, at 155 Hz */
+    private val haptics = Haptics(listOf(Layer(listOf(Segment(1000, 0.5f, 0f, false)), listOf(Segment(1000, 0.5f, 0.5f, false)))))
 
-    private fun synth() = HapticSynth(PlacedHaptics(haptics, HapticScales.IDENTITY, 0))
+    private fun synth() = HapticSynth(PlacedHaptics(haptics, HapticScales.IDENTITY, 0), FrequencyRange.DEFAULT)
 
     private val comments = listOf("ANDROID_HAPTIC=1")
 

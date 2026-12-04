@@ -15,7 +15,9 @@ import io.hapticlabs.hapticlabsplayer.core.HapticCapabilities
  * [play]:
  * - 1 and 2: amplitude steps following the haptics' amplitude, plus the media's audio
  * - 3: an OGG with the haptics and the media's audio, rendered once and kept on disk
- * - 4: envelope effects following the haptics' amplitude and frequency, plus the media's audio
+ * - 4: envelope effects following the haptics' amplitude and frequency, plus the media's audio.
+ *   Where the vibrator plays none, the haptics engine some Android builds ship in the OS plays
+ *   them instead, which makes level 4 the device's level
  *
  * On levels 1, 2 and 4, pulses play as click, tick or low tick primitives, and device effects as
  * the device plays them, see [HapticPulse].
@@ -35,10 +37,21 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
     private val engine = HapticEngine.getInstance(context)
 
     /**
-     * Describes the haptic capabilities of the current device.
+     * Describes the haptic capabilities of the current device, as `hapticlabsplayer-core`
+     * determines them. Its `hapticSupportLevel` is 4 where the haptics engine of the OS plays
+     * level 4, rather than the level of the vibrator.
      */
     val hapticsCapabilities: HapticCapabilities
-        get() = engine.device.capabilities
+        get() = engine.capabilities
+
+    /**
+     * The frequencies in hertz that the device's actuator plays the frequencies of the haptics
+     * at, from the one for 0 to the one for 1, see [Layer.frequency]. As far as the device tells:
+     * otherwise 80 Hz to 230 Hz, which actuators of phones typically play. Level 3 plays them at
+     * these, while level 4 has Android map them, which may use less of the range.
+     */
+    val frequencyRangeHz: ClosedFloatingPointRange<Double>
+        get() = engine.frequencyRange.run { minHz..maxHz }
 
     /**
      * Preload a haptic file for lower latency playback.
@@ -65,13 +78,13 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
      *
      * Plays right away if it's preloaded for [hapticSupportLevel]. Otherwise, loads it in the
      * background first, like [preload], without keeping it in memory. On level 3, scales other
-     * than 1 play another OGG, so a file preloaded for that level loads in the background then
-     * too, rendering that OGG unless it's on disk already.
+     * than 1 and an offset other than 0 play another OGG, so a file preloaded for that level loads
+     * in the background then too, rendering that OGG unless it's on disk already.
      *
      * Media audio and OGGs that are too long to preload, or play from [seekMillis], take a moment
      * to be heard. The haptics wait for them, so that both play in sync.
      *
-     * The scales change the haptics. [durationScale] also stretches the media's audio, keeping
+     * The scales and the offset change the haptics. [durationScale] also stretches the media's audio, keeping
      * its pitch, by 0.5 to 2: beyond that, the audio and the haptics drift apart. The media
      * otherwise plays as it is.
      *
@@ -92,7 +105,8 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
      * part-way through
      * @param amplitudeScale What to multiply the amplitude of each layer of the haptics with, up to
      * full scale, from 0
-     * @param frequencyScale What to multiply the frequencies of the haptics with, greater than 0
+     * @param frequencyOffset What to add to the frequencies of the haptics, from -1 to 1. They
+     * stay from 0 to 1, see [Layer.frequency]
      * @param durationScale What to multiply the durations of the haptics with, greater than 0, such
      * as 2 to play them half as fast. Pulses stay pulses, a primitive each. Stretches the media's
      * audio too, by 0.5 to 2
@@ -112,7 +126,7 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
         hapticSupportLevel: Int? = null,
         seekMillis: Long = 0,
         amplitudeScale: Double = 1.0,
-        frequencyScale: Double = 1.0,
+        frequencyOffset: Double = 0.0,
         durationScale: Double = 1.0,
         audioVolume: Double = 1.0,
         startCallback: (PlaybackStart) -> Unit = {},
@@ -120,12 +134,12 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
     ): () -> Unit {
         require(seekMillis >= 0) { "seekMillis must not be negative: $seekMillis" }
         require(amplitudeScale.isFinite() && amplitudeScale >= 0) { "amplitudeScale must be 0 or more: $amplitudeScale" }
-        require(frequencyScale.isFinite() && frequencyScale > 0) { "frequencyScale must be more than 0: $frequencyScale" }
+        require(frequencyOffset in -1.0..1.0) { "frequencyOffset must be from -1 to 1: $frequencyOffset" }
         require(durationScale.isFinite() && durationScale > 0) { "durationScale must be more than 0: $durationScale" }
         require(audioVolume in 0.0..1.0) { "audioVolume must be from 0 to 1: $audioVolume" }
         return engine.play(
             loadKeyOf(path, hapticSupportLevel),
-            HapticScales(amplitudeScale, frequencyScale, durationScale),
+            HapticScales(amplitudeScale, frequencyOffset, durationScale),
             seekMillis,
             audioVolume.toFloat(),
             startCallback,

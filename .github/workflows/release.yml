@@ -9,15 +9,70 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Mirrors HapticlabsIO/workflows' release-on-version-change.yml, which this public repo can't call
+  # because that repo is private
   release:
     # A manual run can target any branch, but only main may be released
     if: github.ref == 'refs/heads/main'
-    uses: HapticlabsIO/workflows/.github/workflows/release-on-version-change.yml@main
-    with:
-      gradle-properties-path: gradle.properties
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    # Serialise runs so two pushes in quick succession can't race for the same tag
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+
+    outputs:
+      released: ${{ steps.version.outputs.released }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Determine whether the version is already released
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Value of the last version property, as in version=1.2.3
+          version=$(sed -nE 's/^\s*version\s*[=:]\s*(\S+).*$/\1/p' gradle.properties | tail -n1)
+
+          if [ -z "$version" ]; then
+            echo "No version found in gradle.properties" >&2
+            exit 1
+          fi
+
+          tag="v${version}"
+
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            echo "${tag} already exists - nothing to release"
+            released=false
+          else
+            echo "${tag} is new - creating tag and release"
+            released=true
+          fi
+
+          {
+            echo "released=$released"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create tag and release
+        if: steps.version.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes
 
   publish:
     needs: release

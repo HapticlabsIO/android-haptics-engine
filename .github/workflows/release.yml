@@ -71,7 +71,7 @@ jobs:
 
       - name: Run unit tests
         if: steps.version.outputs.released == 'true'
-        run: ./gradlew testReleaseUnitTest
+        run: ./gradlew test
 
       - name: Stage release
         if: steps.version.outputs.released == 'true'

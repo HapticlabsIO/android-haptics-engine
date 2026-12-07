@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - gradle.properties
+  # To release a version that is already in gradle.properties, such as the first one
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # A manual run can target any branch, but only main may be released
+    if: github.ref == 'refs/heads/main'
+    uses: HapticlabsIO/workflows/.github/workflows/release-on-version-change.yml@main
+    with:
+      gradle-properties-path: gradle.properties
+
+  publish:
+    needs: release
+    # The Maven Central deploy is disabled for now. Remove `false &&` to deploy each released version
+    if: false && needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up build
+        uses: ./.github/actions/setup-build
+
+      - name: Run unit tests
+        run: ./gradlew testReleaseUnitTest
+
+      - name: Stage release
+        run: ./gradlew publish
+
+      - name: Deploy to Maven Central
+        env:
+          JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
+          JRELEASER_MAVENCENTRAL_PASSWORD: ${{ secrets.JRELEASER_MAVENCENTRAL_PASSWORD }}
+          JRELEASER_GPG_PUBLIC_KEY: ${{ secrets.JRELEASER_GPG_PUBLIC_KEY }}
+          JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
+          JRELEASER_GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+          JRELEASER_GITHUB_TOKEN: ${{ github.token }}
+        run: ./gradlew jreleaserDeploy

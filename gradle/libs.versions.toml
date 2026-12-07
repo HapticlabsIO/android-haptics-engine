@@ -1,0 +1,25 @@
+[versions]
+# The players' and their apps', as Gradle doesn't allow different versions in one build
+agp = "9.2.1"
+# The version AGP requires
+kotlin = "2.2.10"
+jreleaser = "1.15.0"
+hapticlabsplayerCore = "0.2.0"
+annotation = "1.7.0"
+media3 = "1.11.1"
+junit = "4.13.2"
+junitVersion = "1.2.1"
+testRunner = "1.6.1"
+
+[libraries]
+hapticlabsplayer-core = { group = "io.hapticlabs", name = "hapticlabsplayer-core", version.ref = "hapticlabsplayerCore" }
+androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
+androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "testRunner" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+jreleaser = { id = "org.jreleaser", version.ref = "jreleaser" }

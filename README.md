@@ -214,11 +214,9 @@ The video starts when the playback does, from where it is, and then runs on its 
 
 ## Releasing
 
-A new `version` in [gradle.properties](gradle.properties) on `main` gets released by [the release workflow](.github/workflows/release.yml): it tags the commit and creates a GitHub release. To release a version that is already in `gradle.properties`, such as the first one, run the workflow manually on `main`.
-
-The workflow can also deploy both libraries to Maven Central with JReleaser, but that's disabled for now. To enable it, remove `false &&` from the `publish` job's `if`. Versions released before then aren't deployed, so the first deploy needs a new version. The deploy needs these repository secrets:
+A new `version` in [gradle.properties](gradle.properties) on `main` gets released by [the release workflow](.github/workflows/release.yml): it deploys both libraries to Maven Central with JReleaser, then tags the commit and creates a GitHub release. A deploy that fails leaves no tag, so running the workflow manually on `main` retries it. That's also how to release a version that is already in `gradle.properties`, such as the first one. The deploy needs these repository secrets, the same as hapticlabsplayer-core's:
 
 | Secret | Content |
 |---|---|
-| `JRELEASER_MAVENCENTRAL_USERNAME`, `JRELEASER_MAVENCENTRAL_PASSWORD` | Maven Central Portal user token for the `io.hapticlabs` namespace |
-| `JRELEASER_GPG_PUBLIC_KEY`, `JRELEASER_GPG_SECRET_KEY`, `JRELEASER_GPG_PASSPHRASE` | Armored key pair and passphrase to sign the artifacts with |
+| `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` | Maven Central Portal user token for the `io.hapticlabs` namespace |
+| `GPG_PUBLIC_KEY`, `GPG_SECRET_KEY`, `GPG_PASSPHRASE` | Armored key pair and passphrase to sign the artifacts with |

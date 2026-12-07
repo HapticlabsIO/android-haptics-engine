@@ -3,10 +3,12 @@ package io.hapticlabs.engine
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.hapticlabs.hapticlabsplayer.core.HapticDevice
+import io.hapticlabs.hapticlabsplayer.core.getVibrator
 import io.hapticlabs.hapticlabsplayer.core.LoadedAudio
 import io.hapticlabs.hapticlabsplayer.core.UncompressedOGGFile
 import org.junit.After
@@ -16,6 +18,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +43,7 @@ class HapticLoaderTest {
 
     private lateinit var cacheDirectory: File
     private lateinit var loader: HapticLoader
+    private lateinit var effectComposer: EffectComposer
     private lateinit var mediaServer: TestHttpServer
 
     // test.mp4 has 4 s of stereo AAC, shorter than the 8192 ms of SINE_FADE, and longer than the
@@ -51,7 +55,10 @@ class HapticLoaderTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val cacheRoot = temporaryFolder.newFolder("cache")
         cacheDirectory = File(cacheRoot, "v${HapticLoader.RENDER_VERSION}")
-        loader = HapticLoader(context, HapticDevice(context), RenderCache(cacheRoot, HapticLoader.RENDER_VERSION))
+        val device = HapticDevice(context)
+        // With each vibration and primitive an effect of its own, as before Android 17
+        effectComposer = EffectComposer(device, getVibrator(context), composesTimelines = false)
+        loader = HapticLoader(context, device, RenderCache(cacheRoot, HapticLoader.RENDER_VERSION), effectComposer)
         mediaServer = TestHttpServer(testAsset("test.mp4"))
     }
 
@@ -82,11 +89,15 @@ class HapticLoaderTest {
         path: String,
         hapticSupportLevel: Int,
         scales: HapticScales = HapticScales.IDENTITY,
-        startPosition: Long = 0
+        startPosition: Long = 0,
+        accuratePulses: Boolean = false
     ): Playable {
         val loaded = loader.load(path, TestFormat, hapticSupportLevel, scales)
-        val haptics = mixedHapticsOf(listOf(PlacedHaptics(loaded.haptics, scales, 0)))
-        val effects = loader.vibrationEffectsOf(haptics, hapticSupportLevel, startPosition)
+        val haptics = mixedHapticsOf(
+            listOf(PlacedHaptics(loaded.haptics, scales, 0, accuratePulses)),
+            effectComposer.pulsePlaybackOf(hapticSupportLevel)
+        )
+        val effects = effectComposer.effectsOf(haptics, hapticSupportLevel, startPosition)
         return Playable(effects, loaded.audio, loaded.oggs, checkNotNull(loaded.durationMsScaledBy(scales)))
     }
 
@@ -397,12 +408,43 @@ class HapticLoaderTest {
         assertEquals(1, loaded.oggs.size)
     }
 
+    /** @return How long after an accurate click starts the vibration stays silent for it on level 2, in milliseconds */
+    private fun silenceAfterClick(): Long {
+        val silence = (effectComposer.pulsePlaybackOf(hapticSupportLevel = 2) as PulsePlayback.InSilence).silenceOf(Primitive.CLICK)
+        return (silence.tail / PERIODS_PER_MILLISECOND).toLong()
+    }
+
     @Test
-    fun playsPulsesAsPrimitivesBetweenTheRestOfTheHaptics() {
+    fun playsPulsesAmongVibrationAsBurstsOfIt() {
         val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2)
 
-        // The vibration until the click, the click, and the vibration after it, 8 ms later
-        assertEquals(listOf(0L, 100L, 108L), loaded.effects.map { it.startOffset }.sorted())
+        // One waveform with the vibration and the click
+        assertEquals(listOf(0L), loaded.effects.map { it.startOffset })
+    }
+
+    @Test
+    fun playsAccuratePulsesAsPrimitivesInASilenceOfTheVibration() {
+        val tail = silenceAfterClick()
+
+        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, accuratePulses = true)
+
+        // The vibration until the silence, the click, and the vibration after the silence
+        assertEquals(listOf(0L, 100L, 100 + tail), loaded.effects.map { it.startOffset }.sorted())
+    }
+
+    @Test
+    fun playsVibrationAndPulsesInOneEffectWhereTheOsPlaysThemOneAfterTheOther() {
+        assumeTrue(
+            "Android ${Build.VERSION.RELEASE} has no VibrationEffect.Builder",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.CINNAMON_BUN_2
+        )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val composer = EffectComposer(HapticDevice(context), getVibrator(context), composesTimelines = true)
+        val haptics = PlacedHaptics(CLICK_BETWEEN_VIBRATIONS.content.run { Haptics(layers, pulses) }, HapticScales.IDENTITY, 0, accuratePulses = true)
+
+        val effects = composer.effectsOf(mixedHapticsOf(listOf(haptics), composer.pulsePlaybackOf(2)), hapticSupportLevel = 2, startPosition = 0)
+
+        assertEquals(listOf(0L), effects.map { it.startOffset })
     }
 
     @Test
@@ -411,7 +453,7 @@ class HapticLoaderTest {
 
         val loaded = loader.load(path, TestFormat, hapticSupportLevel = 2, HapticScales.IDENTITY)
 
-        assertEquals(listOf(0L, 100L, 108L), loaded.effects.map { it.startOffset }.sorted())
+        assertEquals(listOf(0L), loaded.effects.map { it.startOffset })
     }
 
     @Test
@@ -452,27 +494,32 @@ class HapticLoaderTest {
 
     @Test
     fun playsEffectsFromTheStartPosition() {
-        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, startPosition = 50)
+        val tail = silenceAfterClick()
 
-        // The rest of the vibration until the click, the click, and the vibration after it
-        assertEquals(listOf(50L, 100L, 108L), loaded.effects.map { it.startOffset }.sorted())
+        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, startPosition = 10, accuratePulses = true)
+
+        // The rest of the vibration until the click's silence, the click, and the vibration after it
+        assertEquals(listOf(10L, 100L, 100 + tail), loaded.effects.map { it.startOffset }.sorted())
     }
 
     @Test
     fun leavesOutPulsesStartingBeforeTheStartPosition() {
-        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, startPosition = 101)
+        val tail = silenceAfterClick()
 
-        assertEquals(listOf(108L), loaded.effects.map { it.startOffset })
+        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, startPosition = 101, accuratePulses = true)
+
+        assertEquals(listOf(100 + tail), loaded.effects.map { it.startOffset })
     }
 
     @Test
     fun scalesTheTimingOfEffectsWithPulsesStayingPulses() {
+        val tail = silenceAfterClick()
         val scales = HapticScales(amplitude = 1.0, frequencyOffset = 0.0, duration = 2.0)
 
-        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, scales)
+        val loaded = load(hapticFile(CLICK_BETWEEN_VIBRATIONS), hapticSupportLevel = 2, scales, accuratePulses = true)
 
-        // The click lasts two periods now, but still plays as a primitive
-        assertEquals(listOf(0L, 200L, 216L), loaded.effects.map { it.startOffset }.sorted())
+        // The click plays as a primitive in a silence as long as at any speed
+        assertEquals(listOf(0L, 200L, 200 + tail), loaded.effects.map { it.startOffset }.sorted())
     }
 
     @Test

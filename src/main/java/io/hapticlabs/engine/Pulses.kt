@@ -17,13 +17,22 @@ internal enum class Primitive(
  * short [primitive]. A [deviceEffect] plays among the layers like one, as itself.
  */
 internal data class Pulse(
+    /**
+     * From its start until the layers may play again: a period of its frequency as it's placed,
+     * and as long as its output takes to play it once it's mixed, see [PulsePlayback]
+     */
     val span: TimeSpan,
     /** From 0 to 1, where 1 is full scale */
     val amplitude: Double,
     /** From 0 to 1 */
     val frequency: Double,
     /** What plays in place of [primitive], if anything */
-    val deviceEffect: ScaledDeviceEffect? = null
+    val deviceEffect: ScaledDeviceEffect? = null,
+    /**
+     * Whether it plays as a primitive whatever silence of the layers that takes, rather than as a
+     * burst among them, see [PulsePlayback.InSilence]
+     */
+    val isAccurate: Boolean = false
 ) {
     val primitive: Primitive get() = primitiveAt(frequency)
 }
@@ -73,16 +82,17 @@ private fun Pulse.beatsStartingTogetherWith(other: Pulse): Boolean =
     if (amplitude != other.amplitude) amplitude > other.amplitude else frequency > other.frequency
 
 /**
- * @return The spans from 0 until [duration] in which none of the [pulses] play, in order
+ * @return The spans from 0 until [duration] that are outside of all [silences], in order
  */
-internal fun spansBetween(pulses: List<Pulse>, duration: Long): List<TimeSpan> {
+internal fun spansBetween(silences: List<TimeSpan>, duration: Long): List<TimeSpan> {
     val spans = mutableListOf<TimeSpan>()
     var start = 0L
-    for (pulse in pulses.sortedBy { it.span.start }) {
-        if (pulse.span.start > start) {
-            spans += TimeSpan(start, pulse.span.start)
+    for (silence in silences.sortedBy { it.start }) {
+        val end = minOf(silence.start, duration)
+        if (end > start) {
+            spans += TimeSpan(start, end)
         }
-        start = maxOf(start, pulse.span.end)
+        start = maxOf(start, silence.end)
     }
     if (start < duration) {
         spans += TimeSpan(start, duration)

@@ -217,9 +217,9 @@ class VendorHapticsProbeTest {
          *
          * @return The player, or null if the engine creates none
          */
-        fun TrialRun.prepare(label: String, heJson: String): Any? {
+        fun TrialRun.prepare(label: String, heJson: String): VendorHaptics.Player? {
             note("$label = $heJson")
-            var player: Any? = null
+            var player: VendorHaptics.Player? = null
             onMain("prepare $label") {
                 val effect = api.createEffect(heJson) ?: return@onMain "no effect"
                 player = api.newPlayer(effect).also { created -> afterwards("$label.stop()") { api.stop(created) } }
@@ -228,12 +228,12 @@ class VendorHapticsProbeTest {
             return player
         }
 
-        fun TrialRun.start(millis: Long, label: String, player: Any?, vararg arguments: Int) =
+        fun TrialRun.start(millis: Long, label: String, player: VendorHaptics.Player?, vararg arguments: Int) =
             at(millis, "$label.start(${arguments.joinToString()})") {
                 player?.let { api.start(it, *arguments) } ?: "not prepared"
             }
 
-        fun TrialRun.stop(millis: Long, label: String, player: Any?) =
+        fun TrialRun.stop(millis: Long, label: String, player: VendorHaptics.Player?) =
             at(millis, "$label.stop()") { player?.let { api.stop(it) } ?: "not prepared" }
 
         fun playing(name: String, observeMillis: Long, heJson: String, vararg startArguments: Int) =

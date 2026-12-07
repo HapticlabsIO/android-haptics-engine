@@ -1,6 +1,7 @@
 package io.hapticlabs.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class FrequencyRangeTest {
@@ -26,6 +27,13 @@ class FrequencyRangeTest {
     fun findsTheEndsOfItsRangeForHertzBeyondIt() {
         assertEquals(0.0, range.frequencyOf(50.0), 0.0)
         assertEquals(1.0, range.frequencyOf(1000.0), 0.0)
+    }
+
+    @Test
+    fun rejectsRangesWithoutFrequencies() {
+        assertThrows(IllegalArgumentException::class.java) { FrequencyRange(200.0, 200.0) }
+        assertThrows(IllegalArgumentException::class.java) { FrequencyRange(300.0, 100.0) }
+        assertThrows(IllegalArgumentException::class.java) { FrequencyRange(-10.0, 100.0) }
     }
 
     @Test

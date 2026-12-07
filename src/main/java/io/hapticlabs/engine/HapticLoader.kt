@@ -3,16 +3,13 @@ package io.hapticlabs.engine
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
-import android.os.Build
 import android.os.VibrationEffect
 import android.util.Log
-import androidx.annotation.RequiresApi
 import io.hapticlabs.hapticlabsplayer.core.HapticCapabilities
 import io.hapticlabs.hapticlabsplayer.core.HapticDevice
-import io.hapticlabs.hapticlabsplayer.core.HapticPrimitive
 import io.hapticlabs.hapticlabsplayer.core.LoadedAudio
 import io.hapticlabs.hapticlabsplayer.core.UncompressedOGGFile
-import io.hapticlabs.hapticlabsplayer.core.VendorHaptics
+import io.hapticlabs.hapticlabsplayer.core.getVibrator
 import io.hapticlabs.hapticlabsplayer.core.sha256Hex
 import java.io.File
 import java.io.IOException
@@ -50,8 +47,8 @@ internal class LoadedHaptics(
     val loop: LoadedLoop?,
     val hapticSupportLevel: Int,
     /**
-     * The effects playing the haptics unscaled from the start, created while loading. None if they
-     * repeat or there's a [nativeEffect]
+     * The effects playing the haptics unscaled from the start, without accurate pulses, created
+     * while loading. None if they repeat or there's a [nativeEffect]
      */
     val effects: List<TimedEffect>,
     /** The content's [HapticContent.nativeEffect], on the levels that play it */
@@ -103,15 +100,14 @@ internal class PlacedMedia(val media: LinkedMedia, val startMillis: Long, val du
  *
  * OGGs and audio extracted from media are rendered through [renderCache], so each is rendered
  * once. Vibration effects are cheap to create: loading creates those playing the haptics unscaled
- * from the start, and [vibrationEffectsOf] creates others for each mix of playbacks.
+ * from the start, and [effectComposer] creates others for each mix of playbacks.
  *
  * Media in the assets is read in place, which works for assets stored uncompressed, as media
  * formats are by default.
  *
  * Loading blocks, so load off the main thread.
  *
- * @param vendorHaptics The vendor engine, if it plays the envelope level on this device rather
- * than envelope effects
+ * @param effectComposer Creates the effects of the levels that play them
  * @param defaultHapticSupportLevel The level files play on by default. Native effects play on it
  * and above, but not on lower levels, which ask for haptics rendered for them
  */
@@ -119,13 +115,13 @@ internal class HapticLoader(
     private val context: Context,
     private val device: HapticDevice,
     private val renderCache: RenderCache,
-    private val vendorHaptics: VendorHaptics? = null,
+    private val effectComposer: EffectComposer = EffectComposer(device, getVibrator(context)),
     private val defaultHapticSupportLevel: Int = device.capabilities.hapticSupportLevel
 ) {
     private val capabilities = device.capabilities
 
     /** The frequencies OGGs play at: those the device's actuator plays, as far as it tells */
-    private val frequencyRange = frequencyRangeOf(capabilities)
+    private val frequencyRange = FrequencyRange.of(capabilities)
 
     /**
      * @param path Path of the haptic file, absolute in the filesystem or in the assets
@@ -163,11 +159,11 @@ internal class HapticLoader(
         val audioFile = audioFileOf(placedMedia)
         val audio = audioFile?.let { LoadedAudio(it.absolutePath) }
         val nativeEffect = content.nativeEffect?.takeIf {
-            hapticSupportLevel in EFFECT_LEVELS && hapticSupportLevel >= defaultHapticSupportLevel
+            hapticSupportLevel in EffectComposer.EFFECT_LEVELS && hapticSupportLevel >= defaultHapticSupportLevel
         }
         // What repeats is mixed a stretch at a time
-        val effects = if (loop != null || nativeEffect != null) emptyList() else vibrationEffectsOf(
-            mixedHapticsOf(listOf(PlacedHaptics(haptics, HapticScales.IDENTITY, 0))),
+        val effects = if (loop != null || nativeEffect != null) emptyList() else effectComposer.effectsOf(
+            mixedHapticsOf(listOf(PlacedHaptics(haptics, HapticScales.IDENTITY, 0)), effectComposer.pulsePlaybackOf(hapticSupportLevel)),
             hapticSupportLevel,
             0
         )
@@ -429,107 +425,6 @@ internal class HapticLoader(
     }
 
     /**
-     * @param startPosition In milliseconds since the start of [haptics]. Effects play from there
-     * @return Effects for [haptics], where pulses play as primitives and device effects as
-     * themselves, with offsets since the start of [haptics]. None on the OGG level, whose OGG plays
-     * the haptics
-     */
-    fun vibrationEffectsOf(haptics: MixedHaptics, hapticSupportLevel: Int, startPosition: Long): List<TimedEffect> {
-        if (hapticSupportLevel !in EFFECT_LEVELS) {
-            return emptyList()
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            Log.e(TAG, "No vibration effects supported on this device")
-            return emptyList()
-        }
-        val envelopes = haptics.envelopes.map { envelopeFrom(startPosition.toDouble(), it) }
-        // Neither a primitive nor a device effect can start part-way through
-        val (deviceEffectPulses, pulses) = haptics.pulses
-            .filter { it.span.start / PERIODS_PER_MILLISECOND >= startPosition }
-            .partition { it.deviceEffect != null }
-        val envelopeEffects: List<TimedEffect> = when (hapticSupportLevel) {
-            ON_OFF_LEVEL, AMPLITUDE_LEVEL -> envelopes.mapNotNull { envelope ->
-                amplitudeWaveformOf(envelope, isOnOff = hapticSupportLevel == ON_OFF_LEVEL)?.let {
-                    VibratorEffect(VibrationEffect.createWaveform(it.timings, it.amplitudes, NO_REPEAT), it.startOffset)
-                }
-            }
-
-            ENVELOPE_LEVEL -> when {
-                vendorHaptics != null -> vendorEffectsOf(envelopes, vendorHaptics)
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA -> {
-                    val rampDownMillis = envelopeRampDownMillis()
-                    envelopes.flatMap { envelopeEffectsOf(it, envelopeEffectLimits(rampDownMillis)) }.map {
-                        VibratorEffect(it.endingSilent(rampDownMillis).toVibrationEffect(), it.startOffset)
-                    }
-                }
-
-                else -> emptyList()
-            }
-
-            else -> return emptyList()
-        }
-        val primitives = device.loadPrimitives(pulses.map { it.toHapticPrimitive() }).map { VibratorEffect(it.effect, it.startOffset) }
-        val deviceEffects = deviceEffectPulses.mapNotNull { pulse ->
-            pulse.deviceEffect?.let { it.effect.createEffect(it.amplitudeScale.toFloat()) }
-                ?.let { VibratorEffect(it, pulse.startOffset) }
-        }
-        return envelopeEffects + primitives + deviceEffects
-    }
-
-    /**
-     * @return Effects of [vendor] for [envelopes], in the latest version of its format that it
-     * plays. Parsed here rather than when they play, as that takes it a while. Without those it
-     * doesn't parse
-     */
-    private fun vendorEffectsOf(envelopes: List<List<EnvelopePoint>>, vendor: VendorHaptics): List<TimedEffect> {
-        val format = HeFormat.playedBy(vendor.version)
-        return envelopes.flatMap { envelopeEffectsOf(it, format.envelopeLimits) }.mapNotNull { effect ->
-            vendor.attempt("parse an effect") { createEffect(heJsonOf(heEventsOf(effect, format), format)) }
-                ?.let { VendorEffect(it, effect.startOffset) }
-        }
-    }
-
-    private fun Pulse.toHapticPrimitive() = HapticPrimitive(primitive.hapticlabsplayerName, amplitude.toFloat(), startOffset)
-
-    /** When the pulse starts, in milliseconds since the start of the haptics */
-    private val Pulse.startOffset: Long get() = (span.start / PERIODS_PER_MILLISECOND).roundToLong()
-
-    /**
-     * @return How long effects take to ramp down where they don't end silent, in milliseconds: as
-     * short as the device's control points get, see [endingSilent]
-     */
-    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun envelopeRampDownMillis(): Long = maxOf(capabilities.envelopeEffectInfo?.minControlPointDurationMillis ?: 0, 1)
-
-    /**
-     * @return What the device's envelope effects support, less the room that ramping down within
-     * [rampDownMillis] takes
-     */
-    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun envelopeEffectLimits(rampDownMillis: Long): EnvelopeEffectLimits {
-        val info = capabilities.envelopeEffectInfo
-        return EnvelopeEffectLimits(
-            (info?.maxSize ?: 0) - 1,
-            info?.minControlPointDurationMillis ?: 0,
-            info?.maxControlPointDurationMillis ?: 0,
-            (info?.maxDurationMillis ?: 0) - rampDownMillis
-        )
-    }
-
-    /**
-     * @return The effect as a basic envelope effect, which takes the amplitude as an intensity and
-     * the frequency as a sharpness: Android maps them onto what the actuator plays perceivably
-     */
-    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun EnvelopeEffect.toVibrationEffect(): VibrationEffect {
-        val builder = VibrationEffect.BasicEnvelopeBuilder().setInitialSharpness(initialFrequency.toFloat())
-        for (controlPoint in controlPoints) {
-            builder.addControlPoint(controlPoint.amplitude.toFloat(), controlPoint.frequency.toFloat(), controlPoint.duration)
-        }
-        return builder.build()
-    }
-
-    /**
      * @return The duration of [media] in milliseconds
      * @throws Exception if [media] can't be read
      */
@@ -624,16 +519,9 @@ internal class HapticLoader(
 
         private const val TAG = "HapticLoader"
 
-        // See HapticCapabilities.hapticSupportLevel
-        private const val ON_OFF_LEVEL = 1
-        private const val AMPLITUDE_LEVEL = 2
+        /** The level that plays OGGs, see [HapticCapabilities.hapticSupportLevel] */
         private const val OGG_LEVEL = 3
-        const val ENVELOPE_LEVEL = 4
 
-        /** The levels that play vibration effects. Level 0 has no vibrator, and level 3's OGG plays the haptics */
-        val EFFECT_LEVELS = setOf(ON_OFF_LEVEL, AMPLITUDE_LEVEL, ENVELOPE_LEVEL)
-
-        private const val NO_REPEAT = -1
         private const val REACHABILITY_TIMEOUT_MS = 5000
         private const val MICROSECONDS_PER_MILLISECOND = 1000L
     }

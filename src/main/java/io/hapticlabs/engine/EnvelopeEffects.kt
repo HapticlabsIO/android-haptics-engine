@@ -43,16 +43,56 @@ internal data class EnvelopeEffect(
      * split. Envelope effects of the OS start silent whatever it is
      */
     val startAmplitude: Double = 0.0
-)
+) {
+    /** How long it lasts, in milliseconds */
+    val duration: Long get() = controlPoints.sumOf { it.duration }
+}
 
 /**
- * @return The effect ending silent, as basic envelope effects of the OS must: ramping down within
- * [rampDuration] milliseconds after its last control point, unless that is silent already. Where
- * another effect follows, it starts then and plays instead of the ramp
+ * @param millis After the start of the effect and before its end, in milliseconds from the start
+ * of the haptics
+ * @return The effect until [millis], and the effect from then on, where the envelope is as far
+ * along its ramp as the time is
+ */
+internal fun EnvelopeEffect.splitAt(millis: Long): Pair<EnvelopeEffect, EnvelopeEffect> {
+    require(millis > startOffset && millis < startOffset + duration) { "$millis isn't within the effect" }
+    var rampStart = startOffset
+    var amplitude = startAmplitude
+    var frequency = initialFrequency
+    for ((index, controlPoint) in controlPoints.withIndex()) {
+        val rampEnd = rampStart + controlPoint.duration
+        if (millis <= rampEnd) {
+            val fraction = (millis - rampStart).toDouble() / controlPoint.duration
+            val splitAmplitude = Line(amplitude, controlPoint.amplitude).valueAt(fraction)
+            val splitFrequency = Line(frequency, controlPoint.frequency).valueAt(fraction)
+            val before = controlPoints.take(index) + ControlPoint(splitAmplitude, splitFrequency, millis - rampStart)
+            // A split on a control point leaves nothing of its ramp to the effect after
+            val after = listOfNotNull(controlPoint.copy(duration = rampEnd - millis).takeIf { it.duration > 0 }) +
+                    controlPoints.drop(index + 1)
+            return copy(controlPoints = before) to EnvelopeEffect(millis, splitFrequency, after, splitAmplitude)
+        }
+        rampStart = rampEnd
+        amplitude = controlPoint.amplitude
+        frequency = controlPoint.frequency
+    }
+    error("Unreachable: $millis is within the effect")
+}
+
+/**
+ * @return The effect ending silent, as basic envelope effects of the OS must, without lasting
+ * longer: unless its last control point is silent already, its last [rampDuration] milliseconds
+ * ramp down instead. A last ramp too short to keep a part as long as that ramps down as a whole
  */
 internal fun EnvelopeEffect.endingSilent(rampDuration: Long): EnvelopeEffect {
     val last = controlPoints.lastOrNull() ?: return this
-    return if (last.amplitude <= 0.0) this else copy(controlPoints = controlPoints + ControlPoint(0.0, last.frequency, rampDuration))
+    return when {
+        last.amplitude <= 0.0 -> this
+        last.duration < 2 * rampDuration -> copy(controlPoints = controlPoints.dropLast(1) + last.copy(amplitude = 0.0))
+        else -> {
+            val (kept, _) = splitAt(startOffset + duration - rampDuration)
+            kept.copy(controlPoints = kept.controlPoints + ControlPoint(0.0, last.frequency, rampDuration))
+        }
+    }
 }
 
 /**

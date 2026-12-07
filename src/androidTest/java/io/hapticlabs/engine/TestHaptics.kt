@@ -49,6 +49,20 @@ enum class TestHaptics(val content: HapticContent) {
         )
     ),
 
+    /** Holds an amplitude of 0.25 for 600 ms: weak, so that pulses stand out */
+    WEAK_VIBRATION(
+        HapticContent(listOf(Layer(listOf(Segment(600, 0.25f, 0f, false)), listOf(Segment(600, 0.5f, 0.5f, false)))))
+    ),
+
+    /** A pulse 300 ms in that plays as a click */
+    CLICK_AT_300(HapticContent(emptyList(), listOf(HapticPulse(300, 1f, 0.5f)))),
+
+    /** A pulse 300 ms in that plays as a tick */
+    TICK_AT_300(HapticContent(emptyList(), listOf(HapticPulse(300, 1f, 1f)))),
+
+    /** A pulse 300 ms in that plays as a low tick */
+    LOW_TICK_AT_300(HapticContent(emptyList(), listOf(HapticPulse(300, 1f, 0f)))),
+
     /** Vibrates for 11 s, longer than an effect of the OS's haptics engine lasts */
     LONG_VIBRATION(
         HapticContent(listOf(Layer(listOf(Segment(11000, 0.5f, 0f, false)), listOf(Segment(11000, 0.5f, 0.5f, false)))))

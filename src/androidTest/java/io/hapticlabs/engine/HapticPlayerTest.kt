@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.hapticlabs.engine.vendorprobe.showProbeActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +41,9 @@ class HapticPlayerTest {
 
     @Before
     fun setUp() {
+        // A device that is asleep takes over a second longer to start media, which the timing of
+        // these tests leaves no room for
+        instrumentation.showProbeActivity()
         instrumentation.runOnMainSync { player = HapticPlayer(instrumentation.targetContext, TestFormat) }
         sineFadePath = temporaryFolder.newFile().apply { writeBytes(testFileOf(SINE_FADE)) }.absolutePath
     }

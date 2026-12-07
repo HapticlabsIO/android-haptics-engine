@@ -110,7 +110,7 @@ class VendorPlaybackTest {
     }
 
     @Test
-    fun vibratesBeforeAndAfterAClickOfTheVibratorEachTimeAFilePlays() {
+    fun vibratesBeforeAndAfterAClickEachTimeAFilePlays() {
         val path = preloadedFile(CLICK_BETWEEN_LONG_VIBRATIONS)
 
         VibrationRecorder(context).use { recorder ->

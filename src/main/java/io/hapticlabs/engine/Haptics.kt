@@ -57,8 +57,10 @@ data class Layer(
  * chosen by its frequency: a low tick up to 0.22, a click up to 0.78, and a tick above.
  * Haptic support level 3 renders it into its OGGs as it is.
  *
- * Among the layers it plays like a [DeviceEffect] on actuators: while it plays, nothing else does,
- * and a pulse or device effect that starts during it interrupts it.
+ * Among the layers a primitive plays like a [DeviceEffect] on actuators: the layers are silent
+ * for it, and a pulse or device effect that starts during it interrupts it. A pulse plays as one
+ * only if [HapticPlayer.play] is asked for accurate pulses, and else as a short burst of vibration
+ * among the layers, which stay as they are.
  */
 data class HapticPulse(
     /** When it starts, in milliseconds since the start of the haptics it belongs to */

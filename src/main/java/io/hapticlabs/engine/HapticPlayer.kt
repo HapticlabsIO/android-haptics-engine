@@ -16,11 +16,13 @@ import io.hapticlabs.hapticlabsplayer.core.HapticCapabilities
  * - 1 and 2: amplitude steps following the haptics' amplitude, plus the media's audio
  * - 3: an OGG with the haptics and the media's audio, rendered once and kept on disk
  * - 4: envelope effects following the haptics' amplitude and frequency, plus the media's audio.
- *   Where the vibrator plays none, the haptics engine some Android builds ship in the OS plays
- *   them instead, which makes level 4 the device's level
+ *   Where the vibrator plays none, or Android is older than 17, the haptics engine some Android
+ *   builds ship in the OS plays them instead, which makes level 4 the device's level
  *
- * On levels 1, 2 and 4, pulses play as click, tick or low tick primitives, and device effects as
- * the device plays them, see [HapticPulse].
+ * On levels 1, 2 and 4, device effects play as the device plays them, and pulses as short bursts
+ * of vibration among the layers, see [HapticPulse]. [play] has them play as click, tick or low
+ * tick primitives instead if it's asked for accurate pulses, for which the layers fall silent
+ * around them. The haptics engine of the OS plays them on top of the layers either way.
  *
  * Media audio is streamed from URLs or read in place from files, and for levels other than 3 kept
  * on disk as a WAV file.
@@ -47,11 +49,12 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
     /**
      * The frequencies in hertz that the device's actuator plays the frequencies of the haptics
      * at, from the one for 0 to the one for 1, see [Layer.frequency]. As far as the device tells:
-     * otherwise 80 Hz to 230 Hz, which actuators of phones typically play. Level 3 plays them at
-     * these, while level 4 has Android map them, which may use less of the range.
+     * otherwise [FrequencyRange.DEFAULT], 80 Hz to 230 Hz, which actuators of phones typically
+     * play. Level 3 plays them at these, while level 4 has Android map them, which may use less of
+     * the range. [FrequencyRange.of] tells it without a player, from the device's capabilities.
      */
-    val frequencyRangeHz: ClosedFloatingPointRange<Double>
-        get() = engine.frequencyRange.run { minHz..maxHz }
+    val frequencyRange: FrequencyRange
+        get() = engine.frequencyRange
 
     /**
      * Preload a haptic file for lower latency playback.
@@ -110,6 +113,10 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
      * @param durationScale What to multiply the durations of the haptics with, greater than 0, such
      * as 2 to play them half as fast. Pulses stay pulses, a primitive each. Stretches the media's
      * audio too, by 0.5 to 2
+     * @param accuratePulses Whether pulses play as primitives on levels 1, 2 and 4. The layers
+     * then fall silent around each pulse, for about a tenth of a second, which the actuator takes
+     * to play it whole and on time. By default, a pulse plays as a burst among the layers, which
+     * leaves them as they are but is less crisp
      * @param audioVolume The volume of the media's audio, from 0 for silence to 1 for the volume
      * the file sets
      * @param startCallback Called when the playback starts, once its media is heard, unless it's
@@ -128,6 +135,7 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
         amplitudeScale: Double = 1.0,
         frequencyOffset: Double = 0.0,
         durationScale: Double = 1.0,
+        accuratePulses: Boolean = false,
         audioVolume: Double = 1.0,
         startCallback: (PlaybackStart) -> Unit = {},
         completionCallback: () -> Unit
@@ -140,6 +148,7 @@ open class HapticPlayer(context: Context, private val format: HapticFormat) {
         return engine.play(
             loadKeyOf(path, hapticSupportLevel),
             HapticScales(amplitudeScale, frequencyOffset, durationScale),
+            accuratePulses,
             seekMillis,
             audioVolume.toFloat(),
             startCallback,

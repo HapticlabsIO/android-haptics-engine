@@ -15,14 +15,16 @@ internal class HapticsPart(val haptics: Haptics, val startTime: Long, val endTim
 internal class PlacedHaptics(
     /** In order and not overlapping, starting at 0 or later */
     private val parts: List<HapticsPart>,
-    val scales: HapticScales
+    val scales: HapticScales,
+    /** Whether the pulses are [Pulse.isAccurate] */
+    private val accuratePulses: Boolean = false
 ) {
     /**
      * @param startTime When the haptics start, in 48000ths of a second since the start of the mix,
      * 0 or later
      */
-    constructor(haptics: Haptics, scales: HapticScales, startTime: Long) :
-            this(listOf(HapticsPart(haptics, startTime)), scales)
+    constructor(haptics: Haptics, scales: HapticScales, startTime: Long, accuratePulses: Boolean = false) :
+            this(listOf(HapticsPart(haptics, startTime)), scales, accuratePulses)
 
     private val placedParts = parts.map { PlacedPart(it) }
 
@@ -86,7 +88,8 @@ internal class PlacedHaptics(
                 Pulse(
                     TimeSpan(placed(pulse.startTime), placed(pulse.endTime)),
                     amplitude,
-                    (pulse.frequency + scales.frequencyOffset).coerceIn(0.0, 1.0)
+                    (pulse.frequency + scales.frequencyOffset).coerceIn(0.0, 1.0),
+                    isAccurate = accuratePulses
                 )
             } else {
                 null
@@ -144,32 +147,45 @@ private fun Ramp.until(time: Long): Ramp? = when {
  * Haptics mixed for actuators that play one amplitude and frequency at a time.
  */
 internal class MixedHaptics(
-    /** What plays between [pulses], with times in milliseconds since the start of the mix */
+    /**
+     * What plays outside of the silences for [pulses], with times in milliseconds since the start
+     * of the mix: the layers, and the pulses that play as bursts among them
+     */
     val envelopes: List<List<EnvelopePoint>>,
-    /** The pulses that play, in order and not overlapping */
-    val pulses: List<Pulse>
+    /**
+     * The pulses that play as effects, in order and not overlapping, each until the layers may
+     * play again
+     */
+    val pulses: List<Pulse>,
+    /** Those of [pulses] that play as effects of their own, see [PulsePlayback.playsApart] */
+    val apartPulses: List<Pulse>
 )
 
 /**
  * Mixes haptics as if their layers were layers of one: amplitudes add up and the loudest layer's
- * frequency plays, see [mixedEnvelopesOf], and pulses and device effects play as [playedPulsesOf]
- * resolves them.
+ * frequency plays, see [mixedEnvelopesOf], and pulses and device effects play as [placedPulsesOf]
+ * resolves and places them.
  *
  * @param haptics Those of earlier playbacks first, whose layers count as lower ones
- * @param playingPulses Pulses that play already, started before the mix, at the times of the mix
+ * @param pulsePlayback How the output plays pulses
+ * @param playingPulses Pulses that play already as effects of their own, started before the mix,
+ * at the times of the mix
  */
-internal fun mixedHapticsOf(haptics: List<PlacedHaptics>, playingPulses: List<Pulse> = emptyList()): MixedHaptics {
-    val pulses = mixedPulsesOf(haptics)
+internal fun mixedHapticsOf(
+    haptics: List<PlacedHaptics>,
+    pulsePlayback: PulsePlayback,
+    playingPulses: List<Pulse> = emptyList()
+): MixedHaptics {
     val end = haptics.maxOfOrNull { it.endTime } ?: 0
-    // Starting an effect stops the one playing, so the rest of the haptics plays around pulses
-    val envelopes = mixedEnvelopesOf(haptics.flatMap { it.rampsUntil(end) }, spansBetween(playingPulses + pulses, end))
-    return MixedHaptics(envelopes, pulses)
+    val layers = haptics.flatMap { it.rampsUntil(end) }
+    val pulses = placedPulsesOf(haptics.flatMap { it.pulses() }, pulsePlayback)
+    val envelopes = mixedEnvelopesOf(
+        // Above the layers, so that theirs is the frequency where nothing plays
+        layers + listOfNotNull(burstLayerOf(pulses.bursts, end)),
+        spansBetween(playingPulses.map { it.span } + pulses.silences, end)
+    )
+    return MixedHaptics(envelopes, pulses.effects, pulses.effects.filter { pulsePlayback.playsApart(it) })
 }
-
-/**
- * @return The pulses of [mixedHapticsOf]
- */
-internal fun mixedPulsesOf(haptics: List<PlacedHaptics>): List<Pulse> = playedPulsesOf(haptics.flatMap { it.pulses() })
 
 /**
  * @return The pulse of [pulses] that plays at [time], after its start and before its end

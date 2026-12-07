@@ -163,13 +163,55 @@ class EnvelopeEffectsTest {
         )
     }
 
+    private val endingOnAnAmplitude =
+        EnvelopeEffect(20, 0.375, listOf(ControlPoint(0.6, 0.375, 10), ControlPoint(0.4, 0.5, 10)), startAmplitude = 0.2)
+
     @Test
-    fun rampsDownEffectsThatDontEndSilent() {
-        val effect = EnvelopeEffect(20, 0.375, listOf(ControlPoint(0.6, 0.375, 10), ControlPoint(0.4, 0.5, 10)), startAmplitude = 0.2)
+    fun rampsDownEffectsThatDontEndSilentWithinTheirTime() {
+        // From where the last ramp is 5 ms before its end
+        assertEffectsEqual(
+            listOf(
+                endingOnAnAmplitude.copy(
+                    controlPoints = listOf(ControlPoint(0.6, 0.375, 10), ControlPoint(0.5, 0.4375, 5), ControlPoint(0.0, 0.5, 5))
+                )
+            ),
+            listOf(endingOnAnAmplitude.endingSilent(rampDuration = 5))
+        )
+    }
+
+    @Test
+    fun rampsDownALastRampAsAWholeThatIsTooShortToKeepAPart() {
+        assertEffectsEqual(
+            listOf(endingOnAnAmplitude.copy(controlPoints = listOf(ControlPoint(0.6, 0.375, 10), ControlPoint(0.0, 0.5, 10)))),
+            listOf(endingOnAnAmplitude.endingSilent(rampDuration = 6))
+        )
+    }
+
+    @Test
+    fun splitsAnEffectWithinARamp() {
+        val (before, after) = endingOnAnAmplitude.splitAt(24)
+
+        // 4 ms along the ramp from 0.2 to 0.6
+        assertEffectsEqual(
+            listOf(
+                endingOnAnAmplitude.copy(controlPoints = listOf(ControlPoint(0.36, 0.375, 4))),
+                EnvelopeEffect(24, 0.375, listOf(ControlPoint(0.6, 0.375, 6), ControlPoint(0.4, 0.5, 10)), startAmplitude = 0.36)
+            ),
+            listOf(before, after)
+        )
+        assertEquals(endingOnAnAmplitude.duration, before.duration + after.duration)
+    }
+
+    @Test
+    fun splitsAnEffectOnAControlPoint() {
+        val (before, after) = endingOnAnAmplitude.splitAt(30)
 
         assertEffectsEqual(
-            listOf(effect.copy(controlPoints = effect.controlPoints + ControlPoint(0.0, 0.5, 5))),
-            listOf(effect.endingSilent(rampDuration = 5))
+            listOf(
+                endingOnAnAmplitude.copy(controlPoints = listOf(ControlPoint(0.6, 0.375, 10))),
+                EnvelopeEffect(30, 0.375, listOf(ControlPoint(0.4, 0.5, 10)), startAmplitude = 0.6)
+            ),
+            listOf(before, after)
         )
     }
 

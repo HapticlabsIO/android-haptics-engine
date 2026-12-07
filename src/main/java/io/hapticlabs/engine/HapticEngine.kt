@@ -23,23 +23,28 @@ import java.util.concurrent.Executors
 internal class HapticEngine private constructor(context: Context) {
     private val device = HapticDevice(context)
 
-    /** The vendor engine, where it plays the envelope level: on devices without envelope effects */
-    private val vendorHaptics = if (device.capabilities.supportsEnvelopeEffects) null else device.vendorHaptics
+    /**
+     * The vendor engine, where it plays the envelope level: unless the vibrator plays envelope
+     * effects and the OS plays those and primitives in one effect, as the vendor engine does
+     */
+    private val vendorHaptics =
+        if (device.capabilities.supportsEnvelopeEffects && EffectComposer.hasVibrationEffectBuilder()) null else device.vendorHaptics
 
     /**
      * What the device plays, with the level this plays on by default: the envelope level where
      * the vendor engine plays it, whatever lower level the vibrator is of
      */
     val capabilities: HapticCapabilities = device.capabilities.let {
-        if (vendorHaptics != null && it.supportsOnOff) it.copy(hapticSupportLevel = HapticLoader.ENVELOPE_LEVEL) else it
+        if (vendorHaptics != null && it.supportsOnOff) it.copy(hapticSupportLevel = EffectComposer.ENVELOPE_LEVEL) else it
     }
 
     /** The frequencies the device's actuator plays, as far as it tells */
-    val frequencyRange: FrequencyRange = frequencyRangeOf(device.capabilities)
+    val frequencyRange: FrequencyRange = FrequencyRange.of(device.capabilities)
     private val mediaPlayer = HapticMediaPlayer(context)
     private val renderCache = RenderCache(File(context.cacheDir, CACHE_DIRECTORY), HapticLoader.RENDER_VERSION)
-    private val loader = HapticLoader(context, device, renderCache, vendorHaptics, capabilities.hapticSupportLevel)
-    private val hapticsMixer = HapticsMixer(loader, HapticsOutput(getVibrator(context), vendorHaptics))
+    private val effectComposer = EffectComposer(device, getVibrator(context), vendorHaptics)
+    private val loader = HapticLoader(context, device, renderCache, effectComposer, capabilities.hapticSupportLevel)
+    private val hapticsMixer = HapticsMixer(effectComposer, HapticsOutput(getVibrator(context), vendorHaptics))
     private val loadExecutor = newBackgroundExecutor("HapticPlayer")
 
     // Separate from loading, so that reading metadata doesn't wait for renders
@@ -87,13 +92,14 @@ internal class HapticEngine private constructor(context: Context) {
     fun play(
         key: LoadKey,
         scales: HapticScales,
+        accuratePulses: Boolean,
         seekMillis: Long,
         audioVolume: Float,
         startCallback: (PlaybackStart) -> Unit,
         completionCallback: () -> Unit
     ): () -> Unit {
         val playLoaded = { loaded: LoadedHaptics ->
-            playLoaded(loaded, scales, seekMillis, audioVolume, startCallback, completionCallback)
+            playLoaded(loaded, scales, accuratePulses, seekMillis, audioVolume, startCallback, completionCallback)
         }
         preloaded[key]?.takeIf { it.playsScaledBy(scales) }?.let {
             return playLoaded(it)
@@ -126,6 +132,7 @@ internal class HapticEngine private constructor(context: Context) {
     private fun playLoaded(
         loaded: LoadedHaptics,
         scales: HapticScales,
+        accuratePulses: Boolean,
         seekMillis: Long,
         audioVolume: Float,
         startCallback: (PlaybackStart) -> Unit,
@@ -147,7 +154,7 @@ internal class HapticEngine private constructor(context: Context) {
             scales.audioDuration.toFloat()
         ) { startUptime ->
             // Once the media is heard, which takes a while with MediaPlayers, to play in sync
-            stopHaptics = hapticsMixer.play(loaded, scales, startUptime, seekMillis)
+            stopHaptics = hapticsMixer.play(loaded, scales, accuratePulses, startUptime, seekMillis)
             startCallback(PlaybackStart(startUptime, 1 / scales.audioDuration))
             // Haptics that repeat play until they're aborted
             loaded.durationMsScaledBy(scales)?.let { durationMs ->

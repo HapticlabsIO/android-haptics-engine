@@ -22,11 +22,11 @@ internal fun VendorHaptics.describe(): List<String> = listOf("isAvailable", "get
     "${VendorHaptics.HAPTIC_PLAYER}.$name(): ${outcomeOf { hapticPlayer.getMethod(name).invoke(null) }}"
 }
 
-/** @return What [effect], a `DynamicEffect`, tells about what the engine parsed */
-internal fun VendorHaptics.describeEffect(effect: Any): String = listOf(
+/** @return What [effect] tells about what the engine parsed */
+internal fun VendorHaptics.describeEffect(effect: VendorHaptics.Effect): String = listOf(
     "$effect",
-    "getDuration(): ${outcomeOf { dynamicEffect.getMethod("getDuration").invoke(effect) }}",
-    "encapsulate(): ${outcomeOf { dynamicEffect.getMethod("encapsulate").invoke(effect) }}"
+    "getDuration(): ${outcomeOf { dynamicEffect.getMethod("getDuration").invoke(effect.instance) }}",
+    "encapsulate(): ${outcomeOf { dynamicEffect.getMethod("encapsulate").invoke(effect.instance) }}"
 ).joinToString()
 
 /** @return What reflection tells an app about the class called [name], line by line */

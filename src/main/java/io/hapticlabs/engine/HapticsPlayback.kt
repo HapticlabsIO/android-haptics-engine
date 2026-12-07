@@ -13,7 +13,9 @@ internal class HapticsPlayback(
     val loaded: LoadedHaptics,
     val scales: HapticScales,
     /** When the start of the haptics plays, in milliseconds of uptime */
-    val startUptime: Long
+    val startUptime: Long,
+    /** Whether its pulses are [Pulse.isAccurate] */
+    val accuratePulses: Boolean = false
 ) {
     private val cycles = loaded.loop?.let { Cycles(it, scales, startUptime) }
 

@@ -8,7 +8,7 @@ Apps get the engine with a player, which depends on it. Add it yourself only to 
 
 ```kotlin
 dependencies {
-  implementation("io.hapticlabs:haptics-engine:0.1.0")
+  implementation("io.hapticlabs:haptics-engine:0.1.1")
 }
 ```
 
@@ -201,7 +201,7 @@ var stopVideo = {}
 player.play(path, startCallback = { stopVideo = videoViews.playAlong(it) }) { stopVideo() }
 ```
 
-The video starts when the playback does, from where it is, and then runs on its own clock. If a playback is sought or a view joins it, the video seeks there, which stalls it briefly. Videos at URLs stream, and may fall behind while they buffer.
+The video starts when the playback does, from where it is, and then runs on its own clock. If a playback is sought or a view joins it, the video seeks there, which stalls it briefly. Videos at URLs stream, and may fall behind while they buffer. If the video fails once it's loaded, such as when the device's decoder does, the view prepares it again and resumes it where the playback is. If it fails again before it's ready, the view waits for the next `playAlong` or `rewind` to try again.
 
 ## Development
 
@@ -209,7 +209,7 @@ The video starts when the playback does, from where it is, and then runs on its 
 - `./gradlew connectedDebugAndroidTest` runs the instrumentation tests on a device or emulator. They cover OGG writing and rendering, loading, streaming, metadata and playback, that pulses among vibration play as primitives, which they tell from the accelerometer of a device lying still, and on devices that play level 4 through the haptics engine of the OS, that they vibrate.
 - The native build fetches [libogg](https://github.com/xiph/ogg) and [libvorbis](https://github.com/xiph/vorbis), which encode OGGs, and [Sonic](https://github.com/waywardgeek/sonic), which stretches their audio in time, from GitHub.
 - To build against a local `hapticlabsplayer-core` instead of the published one, check out [HapticlabsAndroidPackage](https://github.com/HapticlabsIO/android-example) with its submodules. Then pass its path, as in `./gradlew -PhapticlabsAndroidPackageDir=../HapticlabsAndroidPackage assembleRelease`, or set the property in `~/.gradle/gradle.properties`.
-- The players build against a checkout of this repository through their `hapticsEngineDir` Gradle property, and Gradle doesn't allow different plugin versions in one build. So change the Android Gradle plugin and Kotlin versions in their `gradle/libs.versions.toml` files together with this one's.
+- The players can build against a checkout of this repository through their `hapticsEngineDir` Gradle property, and Gradle doesn't allow different plugin versions in one build. So change the Android Gradle plugin and Kotlin versions in their `gradle/libs.versions.toml` files together with this one's.
 - [The CI workflow](.github/workflows/ci.yml) builds, lints, runs the unit tests and stages the publication for each pull request to `main`. It doesn't run the instrumentation tests, which need a device.
 
 ## Releasing

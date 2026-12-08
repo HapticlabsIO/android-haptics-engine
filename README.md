@@ -8,7 +8,7 @@ Apps get the engine with a player, which depends on it. Add it yourself only to 
 
 ```kotlin
 dependencies {
-  implementation("io.hapticlabs:haptics-engine:0.1.1")
+  implementation("io.hapticlabs:haptics-engine:0.1.3")
 }
 ```
 
@@ -192,20 +192,23 @@ The frequencies in hertz, from `minHz` to `maxHz`, that the device's actuator pl
 
 Players play the audio of linked media, not its video. The separate library `io.hapticlabs:haptics-engine-video`, released along with the engine, shows the video in sync with a playback of any player. It plays videos with [Media3 ExoPlayer](https://developer.android.com/media/media3/exoplayer), which apps without video don't get.
 
-- `HapticVideoView` is a view that shows a video, muted and letterboxed to fit, still at its start. Set its `source` to an http(s) URL, a file URI or an absolute path, and its `loadListener` to learn when the video is loaded or failed to load. `playAlong(start)` plays it from where the playback that started at `start` is, at its media's speed, and `rewind()` stops it at its start. It holds a player while it's attached to a window.
+- `HapticVideoView` is a view that shows a video, muted and letterboxed to fit, still at its start. Set its `source` to an http(s) URL, a file URI or an absolute path, and its `loadListener` to learn when the video is loaded or failed to load. `durationMillis` is how long the loaded video lasts, null before and for live streams. `playAlong(start)` plays it from where the playback that started at `start` is, at its media's speed, `rewind()` stops it at its start, and `pause()` stops it where it is, until `playAlong` plays it along again, such as with a playback that resumes from there. It holds a player while it's attached to a window, so detaching it sends it back to the start.
 - `PlayAlongGroup` plays its members, such as `HapticVideoView`s, along with the latest playback passed to `playAlong(start)`, which returns what rewinds them once that playback ended, unless a later one started meanwhile. Views added while a playback plays join it from where it is.
+- `player.playLooping(path, along = videoView)` plays a file on repeat with a view playing along. It takes `play`'s options, and each round lasts until both its playback and the view's video ended, so the longer of the two sets the loop's length. The next round then plays both from the start; only the first starts from `seekMillis`. It plays until aborted, which leaves the view where it is, so stop it in the completion callback. Preload the file, or each round loads it before it starts. It plays along anything that implements `PlaysAlong`, which can tell its `durationMillis`; `HapticVideoView`'s is its video's, once loaded. From Java, it's `LoopingPlaybackKt.playLooping(player, path, videoView, ...)`.
 
 ```kotlin
 val videoViews = PlayAlongGroup().apply { add(videoView) }
 var stopVideo = {}
 player.play(path, startCallback = { stopVideo = videoViews.playAlong(it) }) { stopVideo() }
+
+val abortLoop = player.playLooping(path, along = videoView) { videoView.pause() }
 ```
 
 The video starts when the playback does, from where it is, and then runs on its own clock. If a playback is sought or a view joins it, the video seeks there, which stalls it briefly. Videos at URLs stream, and may fall behind while they buffer. If the video fails once it's loaded, such as when the device's decoder does, the view prepares it again and resumes it where the playback is. If it fails again before it's ready, the view waits for the next `playAlong` or `rewind` to try again.
 
 ## Development
 
-- `./gradlew testDebugUnitTest` runs the unit tests. They cover playing along with playbacks, mixing, repeating, pulses, scaling, synthesizing and framing OGGs' haptic channel, seeking in envelopes, amplitude steps, envelope effects, effects of the OS's haptics engine, the cache, WAV writing, and mixing media and haptics durations.
+- `./gradlew testDebugUnitTest` runs the unit tests. They cover playing along with playbacks and looping them, mixing, repeating, pulses, scaling, synthesizing and framing OGGs' haptic channel, seeking in envelopes, amplitude steps, envelope effects, effects of the OS's haptics engine, the cache, WAV writing, and mixing media and haptics durations.
 - `./gradlew connectedDebugAndroidTest` runs the instrumentation tests on a device or emulator. They cover OGG writing and rendering, loading, streaming, metadata and playback, that pulses among vibration play as primitives, which they tell from the accelerometer of a device lying still, and on devices that play level 4 through the haptics engine of the OS, that they vibrate.
 - The native build fetches [libogg](https://github.com/xiph/ogg) and [libvorbis](https://github.com/xiph/vorbis), which encode OGGs, and [Sonic](https://github.com/waywardgeek/sonic), which stretches their audio in time, from GitHub.
 - To build against a local `hapticlabsplayer-core` instead of the published one, check out [HapticlabsAndroidPackage](https://github.com/HapticlabsIO/android-example) with its submodules. Then pass its path, as in `./gradlew -PhapticlabsAndroidPackageDir=../HapticlabsAndroidPackage assembleRelease`, or set the property in `~/.gradle/gradle.properties`.

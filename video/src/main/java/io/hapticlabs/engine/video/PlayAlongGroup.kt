@@ -7,6 +7,13 @@ import io.hapticlabs.engine.PlaybackStart
  */
 interface PlaysAlong {
     /**
+     * How long it plays, in milliseconds of its media, such as the length of a video, once that's
+     * known. Null while it isn't, and by default
+     */
+    val durationMillis: Long?
+        get() = null
+
+    /**
      * Plays from where the playback that started at [start] is, and on along with it, in place of
      * what it played along with before.
      */

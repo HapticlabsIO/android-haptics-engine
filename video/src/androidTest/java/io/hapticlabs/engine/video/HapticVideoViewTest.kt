@@ -19,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.hapticlabs.engine.PlaybackStart
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,8 +30,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * How [HapticVideoView] copes with a player that fails once the video is loaded, as one did when a
- * Pixel's decoder failed during a seek: its renderer here fails as often as [failingRenders] says.
+ * How [HapticVideoView] pauses, and copes with a player that fails once the video is loaded, as one
+ * did when a Pixel's decoder failed during a seek: its renderer here fails as often as
+ * [failingRenders] says.
  */
 @OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -82,6 +84,15 @@ class HapticVideoViewTest {
     }
 
     @Test
+    fun knowsHowLongTheVideoLasts_onceLoaded() {
+        onMain { assertEquals(4000L, view.durationMillis) }
+
+        onMain { view.source = null }
+
+        onMain { assertNull(view.durationMillis) }
+    }
+
+    @Test
     fun playsOnAlong_whenThePlayerFailsWhilePlaying() {
         playAlongFromNow()
         awaitOnMain("the video to play") { player.isPlaying }
@@ -114,6 +125,39 @@ class HapticVideoViewTest {
             assertNull(player.playerError)
             assertEquals(0L, player.currentPosition)
         }
+    }
+
+    @Test
+    fun staysWhereItIs_onPause() {
+        playAlongFromNow()
+        awaitOnMain("the video to play on") { player.isPlaying && player.currentPosition > 300 }
+
+        val pausedAt = onMain {
+            view.pause()
+            player.currentPosition
+        }
+        SystemClock.sleep(500)
+
+        onMain {
+            assertFalse(player.isPlaying)
+            // The player's thread stops a few milliseconds after the position read at the pause
+            assertEquals(pausedAt.toDouble(), player.currentPosition.toDouble(), 50.0)
+        }
+    }
+
+    @Test
+    fun playsOnFromWhereItPaused_alongWithAPlaybackThatResumesThere() {
+        playAlongFromNow()
+        awaitOnMain("the video to play on") { player.isPlaying && player.currentPosition > 300 }
+        val pausedAt = onMain {
+            view.pause()
+            player.currentPosition
+        }
+
+        onMain { view.playAlong(PlaybackStart(SystemClock.uptimeMillis() - pausedAt, 1.0)) }
+
+        awaitOnMain("the video to play on") { player.isPlaying }
+        onMain { assertTrue(player.currentPosition >= pausedAt) }
     }
 
     /**

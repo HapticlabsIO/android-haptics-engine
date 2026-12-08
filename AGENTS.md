@@ -3,7 +3,7 @@
 One Gradle build of two Android libraries, whose API and behaviour are in [README.md](README.md):
 
 - `io.hapticlabs:haptics-engine` (the root project, `src/`, package `io.hapticlabs.engine`) plays haptics of any format with linked media. It builds on `io.hapticlabs:hapticlabsplayer-core`: its `HapticDevice` for capabilities and primitives, and its `HapticMediaPlayer` for media audio and OGGs.
-- `io.hapticlabs:haptics-engine-video` (`video/`, project `:haptics-engine-video`) has the video views, apart so that apps without video don't get Media3.
+- `io.hapticlabs:haptics-engine-video` (`video/`, project `:haptics-engine-video`) has the video views and `HapticPlayer.playLooping`, apart so that apps without video don't get Media3. The loop's logic is in `LoopingPlayback`, which takes the clock, the scheduler and the playback as functions so that its tests run on the JVM.
 
 The players of formats build on the engine from their own repositories, android-xmlplayer and android-ahapplayer, so changes to its public API or behaviour change them too. No format is built in, and none is special: content is layers, pulses and device effects, not .hab.
 

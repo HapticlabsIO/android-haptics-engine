@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 /**
  * Shows a video, muted and letterboxed to fit, still at its start until [playAlong] plays it along
  * with a playback of a haptic file, from where that playback is. A [PlayAlongGroup] plays it along with
- * the playbacks that show video.
+ * the playbacks that show video, and [playLooping] with a file on repeat.
  *
  * It holds a player while it's attached to a window. A player that fails once the video is loaded,
  * such as when the device's decoder does, is prepared again. Call it from the main thread.
@@ -69,6 +69,16 @@ class HapticVideoView @JvmOverloads constructor(
         }
 
     var loadListener: LoadListener? = null
+
+    /**
+     * How long the video at [source] lasts, in milliseconds, once it's loaded. Null before, while
+     * the view is detached from its window, and for live streams
+     */
+    override val durationMillis: Long?
+        get() = player
+            ?.takeIf { loadState == LoadState.LOADED && !it.isCurrentMediaItemLive }
+            ?.duration
+            ?.takeIf { it != C.TIME_UNSET }
 
     /** Makes the view's players, which tests make fail */
     internal var playerFactory: (Context) -> ExoPlayer = { ExoPlayer.Builder(it).build() }
@@ -129,6 +139,19 @@ class HapticVideoView @JvmOverloads constructor(
             prepareAfterError()
             pause()
             seekTo(0)
+        }
+    }
+
+    /**
+     * Stops playing along and stays where it is, until [playAlong] plays it along again, such as
+     * with a playback that resumes from there. Detaching the view from its window sends it back to
+     * the start.
+     */
+    fun pause() {
+        playingAlong = null
+        player?.run {
+            prepareAfterError()
+            pause()
         }
     }
 

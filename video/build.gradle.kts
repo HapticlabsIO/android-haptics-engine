@@ -25,6 +25,8 @@ android {
         aarMetadata {
             minCompileSdk = 36
         }
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -38,6 +40,11 @@ android {
             withJavadocJar()
         }
     }
+}
+
+// The engine's test media, such as a video
+extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("src/androidTest/assets").path)
 }
 
 // The root project adds what both publications share
@@ -61,4 +68,7 @@ dependencies {
     api(rootProject)
     implementation(libs.androidx.media3.exoplayer)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

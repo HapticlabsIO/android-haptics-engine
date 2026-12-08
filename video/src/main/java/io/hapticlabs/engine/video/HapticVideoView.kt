@@ -22,7 +22,8 @@ import kotlin.math.roundToInt
  * with a playback of a haptic file, from where that playback is. A [PlayAlongGroup] plays it along with
  * the playbacks that show video.
  *
- * It holds a player while it's attached to a window. Call it from the main thread.
+ * It holds a player while it's attached to a window. A player that fails once the video is loaded,
+ * such as when the device's decoder does, is prepared again. Call it from the main thread.
  */
 class HapticVideoView @JvmOverloads constructor(
     context: Context,
@@ -46,6 +47,12 @@ class HapticVideoView @JvmOverloads constructor(
     private var loadState = LoadState.LOADING
     private var playingAlong: PlaybackStart? = null
 
+    /**
+     * Whether the player failed since it was last ready, so that it isn't prepared again right away,
+     * but on the next [playAlong] or [rewind]
+     */
+    private var failedSinceReady = false
+
     /** The video's width divided by its height, 0 while unknown */
     private var videoAspectRatio = 0f
 
@@ -63,9 +70,14 @@ class HapticVideoView @JvmOverloads constructor(
 
     var loadListener: LoadListener? = null
 
+    /** Makes the view's players, which tests make fail */
+    internal var playerFactory: (Context) -> ExoPlayer = { ExoPlayer.Builder(it).build() }
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY && loadState == LoadState.LOADING) {
+            if (playbackState != Player.STATE_READY) return
+            failedSinceReady = false
+            if (loadState == LoadState.LOADING) {
                 loadState = LoadState.LOADED
                 loadListener?.onLoaded()
                 follow()
@@ -76,8 +88,15 @@ class HapticVideoView @JvmOverloads constructor(
             if (loadState == LoadState.LOADING) {
                 loadState = LoadState.FAILED
                 loadListener?.onError(error)
-            } else {
-                Log.e(TAG, "Failed to play the video $source", error)
+                return
+            }
+            Log.e(TAG, "Failed to play the video $source", error)
+            // A failed player plays nothing until it's prepared again, which replaces its decoder.
+            // Only once in a row right away, so that a video that keeps failing doesn't loop
+            if (!failedSinceReady) {
+                failedSinceReady = true
+                player?.prepareAfterError()
+                follow()
             }
         }
 
@@ -107,6 +126,7 @@ class HapticVideoView @JvmOverloads constructor(
     override fun rewind() {
         playingAlong = null
         player?.run {
+            prepareAfterError()
             pause()
             seekTo(0)
         }
@@ -114,7 +134,7 @@ class HapticVideoView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        player = ExoPlayer.Builder(context).build().apply {
+        player = playerFactory(context).apply {
             // The haptics play along with the audio, so the video's would only take up an audio
             // output, and set the clock the video plays by
             trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -179,6 +199,7 @@ class HapticVideoView @JvmOverloads constructor(
     private fun follow() {
         val start = playingAlong ?: return
         val player = player?.takeIf { loadState == LoadState.LOADED } ?: return
+        player.prepareAfterError()
         val position = start.mediaPositionMillis().coerceAtLeast(0)
         // A seek stalls the video for longer than it would trail behind otherwise
         if (abs(player.currentPosition - position) > MAX_UNSOUGHT_OFFSET_MILLIS) {
@@ -186,6 +207,13 @@ class HapticVideoView @JvmOverloads constructor(
         }
         player.setPlaybackSpeed(start.mediaSpeed.toFloat())
         player.play()
+    }
+
+    /** Prepares the player again if it failed once the video was loaded */
+    private fun ExoPlayer.prepareAfterError() {
+        if (loadState == LoadState.LOADED && playerError != null) {
+            prepare()
+        }
     }
 
     private companion object {

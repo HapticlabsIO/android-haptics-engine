@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Holds the views under test in a window, which they need to play -->
+        <activity android:name="io.hapticlabs.engine.video.VideoTestActivity" />
+    </application>
+</manifest>
